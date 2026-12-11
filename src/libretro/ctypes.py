@@ -486,6 +486,9 @@ if TYPE_CHECKING:
         def __getitem__(self: TypedPointer[c_char_p], key: int, /) -> bytes: ...
 
         @overload
+        def __getitem__(self: TypedPointer[c_void_ptr], key: int, /) -> c_void_ptr: ...
+
+        @overload
         def __getitem__[S: Structure](self: TypedPointer[S], key: int, /) -> S: ...
 
         @overload
