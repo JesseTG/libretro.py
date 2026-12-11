@@ -7,7 +7,7 @@
 # pyright: reportArgumentType=false, reportCallIssue=false
 # pyright: reportOptionalCall=false, reportOptionalMemberAccess=false
 
-from ctypes import byref, c_ubyte
+from ctypes import byref, c_ubyte, memset, sizeof
 
 import pytest
 
@@ -35,6 +35,7 @@ from libretro.api.video import (  # noqa: E402
     retro_vulkan_create_device2_t,
     retro_vulkan_create_device_t,
     retro_vulkan_create_instance_t,
+    retro_vulkan_destroy_device_t,
     retro_vulkan_image,
 )
 from libretro.drivers.video import FrameBufferSpecial, UnsupportedContextError  # noqa: E402
@@ -170,6 +171,70 @@ def test_hw_context_bringup():
     iface.lock_queue(iface.handle)
     iface.unlock_queue(iface.handle)
     iface.wait_sync_index(iface.handle)
+
+
+def test_hw_interface_handle_identifies_driver(recwarn: pytest.WarningsRecorder):
+    driver, _ = _init_hw_driver()
+    iface = driver.hw_render_interface
+
+    assert iface.handle.value == id(driver)
+
+    iface.get_sync_index(iface.handle)
+    iface.get_sync_index_mask(iface.handle)
+    iface.wait_sync_index(iface.handle)
+    iface.lock_queue(iface.handle)
+    iface.unlock_queue(iface.handle)
+    iface.set_command_buffers(iface.handle, 0, None)
+    iface.set_signal_semaphore(iface.handle, 0)
+    iface.set_image(iface.handle, None, 0, None, 0)
+    assert not recwarn.list
+
+
+@pytest.mark.parametrize(
+    ("function", "args"),
+    [
+        ("set_image", (None, 0, None, 0)),
+        ("get_sync_index", ()),
+        ("get_sync_index_mask", ()),
+        ("set_command_buffers", (0, None)),
+        ("wait_sync_index", ()),
+        ("set_signal_semaphore", (0,)),
+    ],
+)
+def test_hw_callbacks_warn_about_wrong_handle(function: str, args: tuple[object, ...]):
+    driver, _ = _init_hw_driver()
+
+    with pytest.warns(UserWarning, match=rf"\b{function}\b"):
+        getattr(driver.hw_render_interface, function)(None, *args)
+
+
+def test_queue_lock_works_despite_wrong_handle():
+    driver, _ = _init_hw_driver()
+    iface = driver.hw_render_interface
+
+    with pytest.warns(UserWarning, match=r"\block_queue\b"):
+        iface.lock_queue(None)
+    with pytest.warns(UserWarning, match=r"\bunlock_queue\b"):
+        iface.unlock_queue(None)
+
+    iface.lock_queue(iface.handle)  # Deadlocks if the lock is still held
+    iface.unlock_queue(iface.handle)
+
+
+def test_negotiation_interface_is_copied():
+    driver = VulkanVideoDriver()
+    iface = retro_hw_render_context_negotiation_interface_vulkan(
+        interface_type=ContextNegotiationInterfaceType.VULKAN,
+        interface_version=2,
+        destroy_device=retro_vulkan_destroy_device_t(lambda: None),
+    )
+
+    driver.context_negotiation_interface = iface
+    memset(byref(iface), 0, sizeof(iface))  # The core reuses the struct's memory
+
+    stored = driver.context_negotiation_interface
+    assert stored.interface_version == 2
+    assert stored.destroy_device is not None
 
 
 class _FakeCoreImage:

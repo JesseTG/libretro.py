@@ -207,7 +207,7 @@ class DefaultEnvironmentDriver(DictEnvironmentDriver):
                 self._get_current_software_framebuffer(cast(data, TypedPointer[retro_framebuffer]))
             ),
             EnvironmentCall.GET_HW_RENDER_INTERFACE: lambda data: self._get_hw_render_interface(
-                cast(data, TypedPointer[retro_hw_render_interface])
+                cast(data, TypedPointer[TypedPointer[retro_hw_render_interface]])
             ),
             EnvironmentCall.SET_SUPPORT_ACHIEVEMENTS: lambda data: self._set_support_achievements(
                 cast(data, TypedPointer[c_bool])

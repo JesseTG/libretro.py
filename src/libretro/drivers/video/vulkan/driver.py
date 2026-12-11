@@ -18,7 +18,6 @@ from collections.abc import Callable, Set
 from contextlib import suppress
 from copy import deepcopy
 from ctypes import (
-    POINTER,
     Structure,
     byref,
     c_char_p,
@@ -31,6 +30,7 @@ from dataclasses import dataclass
 from typing import Any, final, override
 from warnings import warn
 
+from libretro.api._utils import address
 from libretro.api.av import retro_game_geometry, retro_system_av_info
 from libretro.api.proc import retro_proc_address_t
 from libretro.api.video import (
@@ -44,6 +44,7 @@ from libretro.api.video import (
     PixelFormat,
     Rotation,
     VkApplicationInfo,
+    VkCommandBuffer,
     VkPhysicalDeviceFeatures,
     retro_framebuffer,
     retro_hw_context_reset_t,
@@ -151,11 +152,11 @@ class _VkInstanceCreateInfo(Structure):
         ("sType", c_int),
         ("pNext", c_void_p),
         ("flags", c_uint32),
-        ("pApplicationInfo", POINTER(VkApplicationInfo)),
+        ("pApplicationInfo", TypedPointer[VkApplicationInfo]),
         ("enabledLayerCount", c_uint32),
-        ("ppEnabledLayerNames", POINTER(c_char_p)),
+        ("ppEnabledLayerNames", TypedPointer[c_char_p]),
         ("enabledExtensionCount", c_uint32),
-        ("ppEnabledExtensionNames", POINTER(c_char_p)),
+        ("ppEnabledExtensionNames", TypedPointer[c_char_p]),
     )
 
 
@@ -180,10 +181,10 @@ class _VkDeviceCreateInfo(Structure):
         ("queueCreateInfoCount", c_uint32),
         ("pQueueCreateInfos", c_void_p),
         ("enabledLayerCount", c_uint32),
-        ("ppEnabledLayerNames", POINTER(c_char_p)),
+        ("ppEnabledLayerNames", TypedPointer[c_char_p]),
         ("enabledExtensionCount", c_uint32),
-        ("ppEnabledExtensionNames", POINTER(c_char_p)),
-        ("pEnabledFeatures", POINTER(VkPhysicalDeviceFeatures)),
+        ("ppEnabledExtensionNames", TypedPointer[c_char_p]),
+        ("pEnabledFeatures", TypedPointer[VkPhysicalDeviceFeatures]),
     )
 
 
@@ -193,48 +194,6 @@ def _raw(handle: CData | None) -> int:
         return 0
 
     return int(ffi.cast("uintptr_t", handle))
-
-
-def _addr(handle: c_void_p | int | None) -> int:
-    """Return the address held by a ctypes pointer object or integer (0 for None)."""
-    match handle:
-        case None:
-            return 0
-        case int():
-            return handle
-        case _:
-            return handle.value or 0
-
-
-# Interface structs whose Python callbacks have been replaced with native stubs;
-# kept alive forever because cores may hold the pointer in exit-time destructors
-_RETIRED_INTERFACES: list[retro_hw_render_interface_vulkan] = []
-
-
-def _retire_interface(interface: retro_hw_render_interface_vulkan) -> None:
-    """
-    Replace an interface's Python callbacks with a harmless native function
-    and keep the struct alive for the rest of the process.
-
-    Some cores (e.g. mupen64plus-next's paraLLEl-RDP runtime) hold onto the
-    interface pointer in objects destroyed at process exit, calling
-    ``lock_queue``/``wait_sync_index`` after the Python interpreter has
-    finalized — which would crash if they still pointed at ctypes closures.
-    ``free`` is a safe stand-in: every callback receives this driver's
-    ``handle``, which is ``NULL``, and ``free(NULL)`` is a no-op.
-    """
-    libc = ctypes.CDLL(None)
-    noop = ctypes.cast(libc.free, c_void_p).value
-    assert noop is not None
-    interface.set_image = ctypes.cast(noop, retro_vulkan_set_image_t)
-    interface.get_sync_index = ctypes.cast(noop, retro_vulkan_get_sync_index_t)
-    interface.get_sync_index_mask = ctypes.cast(noop, retro_vulkan_get_sync_index_mask_t)
-    interface.set_command_buffers = ctypes.cast(noop, retro_vulkan_set_command_buffers_t)
-    interface.wait_sync_index = ctypes.cast(noop, retro_vulkan_wait_sync_index_t)
-    interface.lock_queue = ctypes.cast(noop, retro_vulkan_lock_queue_t)
-    interface.unlock_queue = ctypes.cast(noop, retro_vulkan_unlock_queue_t)
-    interface.set_signal_semaphore = ctypes.cast(noop, retro_vulkan_set_signal_semaphore_t)
-    _RETIRED_INTERFACES.append(interface)
 
 
 def _load_loader() -> ctypes.CDLL:
@@ -738,11 +697,13 @@ class VulkanVideoDriver(VideoDriver):
             # Reinterpret the base struct as the full Vulkan layout;
             # the underlying memory is the core's full struct
             interface = ctypes.cast(
-                byref(interface), POINTER(retro_hw_render_context_negotiation_interface_vulkan)
+                byref(interface),
+                TypedPointer[retro_hw_render_context_negotiation_interface_vulkan],
             )[0]
 
         assert isinstance(interface, retro_hw_render_context_negotiation_interface_vulkan)
-        self._negotiation = interface
+        # Copied so that the core doesn't have to keep its struct alive
+        self._negotiation = deepcopy(interface)
 
     @override
     def context_negotiation_version(
@@ -865,7 +826,7 @@ class VulkanVideoDriver(VideoDriver):
         if negotiation is not None and negotiation.get_application_info:
             app_info_ptr = negotiation.get_application_info()
             if app_info_ptr:
-                app_info = ctypes.cast(app_info_ptr, POINTER(VkApplicationInfo))[0]
+                app_info = ctypes.cast(app_info_ptr, TypedPointer[VkApplicationInfo])[0]
                 app_name = app_info.pApplicationName or app_name
                 engine_name = app_info.pEngineName or engine_name
                 api_version = max(api_version, app_info.apiVersion)
@@ -921,7 +882,7 @@ class VulkanVideoDriver(VideoDriver):
                 if not create_info_ptr:
                     return 0
 
-                info = ctypes.cast(create_info_ptr, POINTER(_VkInstanceCreateInfo))[0]
+                info = ctypes.cast(create_info_ptr, TypedPointer[_VkInstanceCreateInfo])[0]
                 extensions = [
                     info.ppEnabledExtensionNames[i].decode()
                     for i in range(info.enabledExtensionCount)
@@ -966,7 +927,7 @@ class VulkanVideoDriver(VideoDriver):
             wrapper,
             c_void_ptr(),
         )
-        return _addr(instance)
+        return address(instance)
 
     def __select_gpu(self) -> None:
         assert self._instance is not None
@@ -1007,11 +968,11 @@ class VulkanVideoDriver(VideoDriver):
         if not context.device or not context.queue:
             return False
 
-        self._device = ffi.cast("VkDevice", _addr(context.device))
-        self._queue = ffi.cast("VkQueue", _addr(context.queue))
+        self._device = ffi.cast("VkDevice", address(context.device))
+        self._queue = ffi.cast("VkQueue", address(context.queue))
         self._queue_family = context.queue_family_index
         if context.gpu:
-            self._gpu = ffi.cast("VkPhysicalDevice", _addr(context.gpu))
+            self._gpu = ffi.cast("VkPhysicalDevice", address(context.gpu))
 
         self._core_created_device = True
         return True
@@ -1064,7 +1025,7 @@ class VulkanVideoDriver(VideoDriver):
                 if not create_info_ptr:
                     return 0
 
-                info = ctypes.cast(create_info_ptr, POINTER(_VkDeviceCreateInfo))[0]
+                info = ctypes.cast(create_info_ptr, TypedPointer[_VkDeviceCreateInfo])[0]
                 extensions = [
                     info.ppEnabledExtensionNames[i].decode()
                     for i in range(info.enabledExtensionCount)
@@ -1094,7 +1055,7 @@ class VulkanVideoDriver(VideoDriver):
                         ctypes.addressof(info.pEnabledFeatures[0]) if info.pEnabledFeatures else 0,
                     ),
                 )
-                gpu = ffi.cast("VkPhysicalDevice", _addr(gpu_raw))
+                gpu = ffi.cast("VkPhysicalDevice", address(gpu_raw))
                 return _raw(vk.vkCreateDevice(gpu, create_info, None))
             except Exception as e:
                 warn(f"vkCreateDevice failed in the create_device wrapper: {e}")
@@ -1588,12 +1549,13 @@ class VulkanVideoDriver(VideoDriver):
             raise RuntimeError("vkGetInstanceProcAddr couldn't resolve vkGetDeviceProcAddr")
 
         def _set_image(
-            _handle: c_void_ptr | None,
+            handle: c_void_ptr | None,
             image_ptr: TypedPointer[retro_vulkan_image] | None,
             num_semaphores: int,
             semaphores: TypedPointer[c_uint64] | None,
             src_queue_family: int,
         ) -> None:
+            self.__check_handle(handle, "set_image")
             if not image_ptr:
                 self._hw_image = None
                 return
@@ -1614,33 +1576,43 @@ class VulkanVideoDriver(VideoDriver):
 
             self._hw_src_queue_family = src_queue_family
 
-        def _get_sync_index(_handle: c_void_ptr | None) -> int:
+        def _get_sync_index(handle: c_void_ptr | None) -> int:
+            self.__check_handle(handle, "get_sync_index")
             return self._sync_index
 
-        def _get_sync_index_mask(_handle: c_void_ptr | None) -> int:
+        def _get_sync_index_mask(handle: c_void_ptr | None) -> int:
+            self.__check_handle(handle, "get_sync_index_mask")
             return (1 << self._sync_index_count) - 1
 
-        def _set_command_buffers(_handle: c_void_ptr | None, num_cmd: int, cmd: Any) -> None:
-            # cmd is a POINTER(VkCommandBuffer): an array of void pointers
+        def _set_command_buffers(
+            handle: c_void_ptr | None,
+            num_cmd: int,
+            cmd: TypedPointer[VkCommandBuffer] | None,
+        ) -> None:
+            self.__check_handle(handle, "set_command_buffers")
             if num_cmd and cmd:
-                self._core_command_buffers = [_addr(cmd[i]) for i in range(num_cmd)]
+                self._core_command_buffers = [address(cmd[i]) for i in range(num_cmd)]
             else:
                 self._core_command_buffers = []
 
-        def _wait_sync_index(_handle: c_void_ptr | None) -> None:
+        def _wait_sync_index(handle: c_void_ptr | None) -> None:
+            self.__check_handle(handle, "wait_sync_index")
             # This driver submits synchronously (each frame waits on a fence),
             # so waiting on the queue covers everything for the current sync index.
             with self._queue_lock:
                 assert self._queue is not None
                 vk.vkQueueWaitIdle(self._queue)
 
-        def _lock_queue(_handle: c_void_ptr | None) -> None:
+        def _lock_queue(handle: c_void_ptr | None) -> None:
+            self.__check_handle(handle, "lock_queue")
             self._queue_lock.acquire()
 
-        def _unlock_queue(_handle: c_void_ptr | None) -> None:
+        def _unlock_queue(handle: c_void_ptr | None) -> None:
+            self.__check_handle(handle, "unlock_queue")
             self._queue_lock.release()
 
-        def _set_signal_semaphore(_handle: c_void_ptr | None, semaphore: int) -> None:
+        def _set_signal_semaphore(handle: c_void_ptr | None, semaphore: int) -> None:
+            self.__check_handle(handle, "set_signal_semaphore")
             self._signal_semaphore = semaphore
 
         refs = (
@@ -1657,7 +1629,7 @@ class VulkanVideoDriver(VideoDriver):
         self._interface = retro_hw_render_interface_vulkan(
             interface_type=HardwareRenderInterfaceType.VULKAN,
             interface_version=RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION,
-            handle=None,
+            handle=id(self),
             instance=_raw(self._instance),
             gpu=_raw(self._gpu),
             device=_raw(self._device),
@@ -1674,6 +1646,10 @@ class VulkanVideoDriver(VideoDriver):
             unlock_queue=refs[6],
             set_signal_semaphore=refs[7],
         )
+
+    def __check_handle(self, handle: c_void_ptr | None, function: str) -> None:
+        if address(handle) != id(self):
+            warn(f"The core didn't pass the render interface's handle to {function}")
 
     def __destroy_staging_buffer(self) -> None:
         if self._device is None:
@@ -1734,9 +1710,6 @@ class VulkanVideoDriver(VideoDriver):
             vk.vkDestroyInstance(self._instance, None)
             self._instance = None
             self._gpu = None
-
-        if self._interface is not None:
-            _retire_interface(self._interface)
 
         self._interface = None
         self._interface_refs = None

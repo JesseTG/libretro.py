@@ -17,7 +17,6 @@ from collections.abc import Sequence
 from copy import deepcopy
 from ctypes import (
     POINTER,
-    addressof,
     c_bool,
     c_char_p,
     c_double,
@@ -1261,7 +1260,9 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
         return True
 
     @override
-    def _get_hw_render_interface(self, interface: TypedPointer[retro_hw_render_interface]) -> bool:
+    def _get_hw_render_interface(
+        self, interface: TypedPointer[TypedPointer[retro_hw_render_interface]]
+    ) -> bool:
         if not interface:
             raise ValueError("RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE doesn't accept NULL")
 
@@ -1270,9 +1271,7 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
             # This video driver doesn't provide (or need) a hardware render interface
             return False
 
-        # The data is a retro_hw_render_interface **;
-        # write the address of the driver's (long-lived) interface struct into it
-        cast(interface, POINTER(c_void_p))[0] = addressof(driver_interface)
+        interface[0] = cast(pointer(driver_interface), TypedPointer[retro_hw_render_interface])
         return True
 
     @property

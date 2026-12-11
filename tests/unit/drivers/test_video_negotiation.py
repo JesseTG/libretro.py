@@ -2,16 +2,19 @@
 # the TypedPointer casts are runtime-equivalent to the handlers' annotations.
 # pyright: reportPrivateUsage=false, reportArgumentType=false
 
-from ctypes import POINTER, cast, pointer
+from ctypes import POINTER, addressof, c_void_p, cast, pointer
 
 import pytest
 
+from libretro.api.environment import EnvironmentCall
 from libretro.api.video import (
     ContextNegotiationInterfaceType,
     HardwareContext,
     retro_hw_render_context_negotiation_interface,
     retro_hw_render_context_negotiation_interface_vulkan,
+    retro_hw_render_interface,
 )
+from libretro.ctypes import c_void_ptr
 from libretro.drivers.audio import ArrayAudioDriver
 from libretro.drivers.environment.composite import CompositeEnvironmentDriver
 from libretro.drivers.input import IterableInputDriver
@@ -54,7 +57,11 @@ def test_multi_driver_stores_negotiation_interface():
     iface = _vulkan_negotiation_iface()
 
     driver.context_negotiation_interface = iface
-    assert driver.context_negotiation_interface is iface
+    iface.interface_version = 0  # The core reuses the struct's memory
+
+    stored = driver.context_negotiation_interface
+    assert stored is not None
+    assert stored.interface_version == 2
 
 
 def test_composite_accepts_interface_with_multi_driver():
@@ -128,3 +135,15 @@ def test_negotiation_support_false_without_vulkan_driver():
     ptr = cast(pointer(query), POINTER(retro_hw_render_context_negotiation_interface))
 
     assert env._get_hw_render_context_negotiation_interface_support(ptr) is False
+
+
+def test_hw_render_interface_is_given_as_a_pointer(monkeypatch: pytest.MonkeyPatch):
+    iface = retro_hw_render_interface(interface_type=0, interface_version=5)
+    monkeypatch.setattr(ArrayVideoDriver, "hw_render_interface", iface)
+    env = _composite(ArrayVideoDriver())
+    out = c_void_p()
+
+    # The core passes a retro_hw_render_interface**
+    data = cast(pointer(out), c_void_ptr)
+    assert env.environment(EnvironmentCall.GET_HW_RENDER_INTERFACE, data)
+    assert out.value == addressof(iface)

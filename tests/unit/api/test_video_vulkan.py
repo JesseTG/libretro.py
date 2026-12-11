@@ -17,6 +17,8 @@ from libretro.api.video import (
     retro_hw_render_context_negotiation_interface_vulkan,
     retro_hw_render_interface_vulkan,
     retro_vulkan_context,
+    retro_vulkan_create_device_t,
+    retro_vulkan_create_instance_t,
     retro_vulkan_image,
 )
 
@@ -142,3 +144,31 @@ def test_physical_device_features_deepcopy():
     assert copied.robustBufferAccess == 1
     assert copied.inheritedQueries == 1
     assert copied.geometryShader == 0
+
+
+def test_negotiation_interface_deepcopy():
+    iface = retro_hw_render_context_negotiation_interface_vulkan(
+        interface_version=2,
+        create_device=retro_vulkan_create_device_t(lambda *_: False),
+        create_instance=retro_vulkan_create_instance_t(lambda *_: None),
+    )
+    copied = deepcopy(iface)
+    assert addressof(copied) != addressof(iface)
+    assert copied.interface_version == 2
+    assert copied.create_device is not None
+    assert copied.create_instance is not None
+    assert copied.destroy_device is None
+
+
+def test_negotiation_interface_deepcopy_stops_at_version_1():
+    # A core built for version 1 has a smaller struct,
+    # so whatever follows it in memory isn't part of the interface
+    iface = retro_hw_render_context_negotiation_interface_vulkan(
+        interface_version=1,
+        create_device=retro_vulkan_create_device_t(lambda *_: False),
+        create_instance=retro_vulkan_create_instance_t(lambda *_: None),
+    )
+    copied = deepcopy(iface)
+    assert copied.create_device is not None
+    assert copied.create_instance is None
+    assert copied.create_device2 is None

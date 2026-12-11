@@ -82,10 +82,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mupen64plus-next (paraLLEl-RDP), and Azahar.
 - `MultiVideoDriver` now shuts down the outgoing video driver
   (including its hardware context) when switching drivers at runtime.
-- `VulkanVideoDriver` now permanently retains retired render-interface structs
-  with their callbacks replaced by a native no-op,
-  because some cores keep the interface pointer
-  in objects destroyed at process exit.
 
 ## [0.12.0] - 2026-09-22
 

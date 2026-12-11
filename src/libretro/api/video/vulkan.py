@@ -703,6 +703,25 @@ class retro_hw_render_context_negotiation_interface_vulkan(
         ("create_device2", retro_vulkan_create_device2_t),
     )
 
+    def __deepcopy__(self, _):
+        """
+        Return a copy of this object.
+        Intended for use with :func:`copy.deepcopy`.
+
+        The version 2 fields are only read if :attr:`interface_version` is at least 2,
+        because the struct of a core built for version 1 ends before them.
+        """
+        version_2 = self.interface_version >= 2
+        return retro_hw_render_context_negotiation_interface_vulkan(
+            self.interface_type,
+            self.interface_version,
+            self.get_application_info,
+            self.create_device,
+            self.destroy_device,
+            self.create_instance if version_2 else None,
+            self.create_device2 if version_2 else None,
+        )
+
 
 __all__ = [
     "RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION",

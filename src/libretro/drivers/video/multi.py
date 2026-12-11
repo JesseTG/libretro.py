@@ -438,7 +438,8 @@ class MultiVideoDriver(VideoDriver):
                 f"got {type(interface).__name__}"
             )
 
-        self._context_negotiation = interface
+        # Copied so that the core doesn't have to keep its struct alive
+        self._context_negotiation = deepcopy(interface)
 
         if self._current is not None:
             try:
