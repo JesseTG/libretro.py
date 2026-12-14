@@ -14,6 +14,7 @@ from collections.abc import Buffer, Generator, Iterator, Sized
 from contextlib import contextmanager
 from copy import deepcopy
 from ctypes import (
+    POINTER,
     Array,
     _Pointer,
     addressof,
@@ -204,6 +205,29 @@ def deepcopy_buffer(ptr: c_void_p | int | None, size: int) -> Array[c_uint8] | N
     return array_type.from_buffer_copy(existing_buffer)
 
 
+def deepcopy_plane(
+    plane: _Pointer[c_uint8], stride: int, row_bytes: int, rows: int
+) -> _Pointer[c_uint8]:
+    """
+    Copy one plane of an image, reading no further than the end of its last row.
+
+    :param plane: The plane's first byte.
+    :param stride: Distance between the starts of adjacent rows, in bytes.
+    :param row_bytes: Bytes used in each row.
+    :param rows: Number of rows.
+    :return: A pointer that owns the copy,
+        or a ``NULL`` pointer if ``plane`` is ``NULL`` or empty.
+    """
+    if not plane or not row_bytes or not rows:
+        return POINTER(c_uint8)()
+
+    buffer = deepcopy_buffer(address(plane), stride * (rows - 1) + row_bytes)
+    if buffer is None:
+        return POINTER(c_uint8)()
+
+    return cast(buffer, POINTER(c_uint8))
+
+
 @contextmanager
 def mmap_file(
     path: str | bytes | PathLike[str] | PathLike[bytes], mode: str = "rb"
@@ -288,6 +312,7 @@ __all__ = [
     "from_zero_terminated",
     "deepcopy_array",
     "deepcopy_buffer",
+    "deepcopy_plane",
     "mmap_file",
     "addressof_buffer",
     "memoryview_at",

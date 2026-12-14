@@ -1,11 +1,17 @@
 """Hardware rendering API context types and callbacks."""
 
-from ctypes import Structure, c_bool, c_int, c_uint, c_void_p, cast
+from ctypes import Structure, c_bool, c_int, c_uint, c_uint64, c_void_p, cast
 from dataclasses import dataclass
 from enum import IntEnum
 
 from libretro.api._utils import NullPointerToNoneMixin, c_uintptr
-from libretro.ctypes import CStringArg, TypedFunctionPointer, c_void_ptr
+from libretro.ctypes import (
+    CBoolArg,
+    CStringArg,
+    TypedFunctionPointer,
+    TypedPointer,
+    c_void_ptr,
+)
 
 RETRO_HW_FRAME_BUFFER_VALID = cast((-1), c_void_p)
 
@@ -21,7 +27,12 @@ RETRO_HW_CONTEXT_D3D11 = 7
 RETRO_HW_CONTEXT_D3D10 = 8
 RETRO_HW_CONTEXT_D3D12 = 9
 RETRO_HW_CONTEXT_D3D9 = 10
+RETRO_HW_CONTEXT_RSX = 11
+RETRO_HW_CONTEXT_DEKO3D = 12
 RETRO_HW_CONTEXT_DUMMY = 0x7FFFFFFF
+
+RETRO_HW_SHARED_CONTEXT_INTERFACE_VERSION = 1
+"""The newest version of :class:`retro_hw_shared_context_interface`."""
 
 HW_FRAME_BUFFER_VALID = RETRO_HW_FRAME_BUFFER_VALID
 """
@@ -112,6 +123,28 @@ class HardwareContext(IntEnum):
 
     .. note::
         libretro.py doesn't currently support Direct3D contexts.
+        Pull requests are welcome!
+    """
+
+    RSX = RETRO_HW_CONTEXT_RSX
+    """
+    PlayStation 3 RSX.
+
+    Its interface is defined in ``libretro_rsx.h``, not ``libretro.h``.
+
+    .. note::
+        libretro.py doesn't currently support RSX contexts.
+        Pull requests are welcome!
+    """
+
+    DEKO3D = RETRO_HW_CONTEXT_DEKO3D
+    """
+    Nintendo Switch deko3d.
+
+    Its interface is defined in ``libretro_deko3d.h``, not ``libretro.h``.
+
+    .. note::
+        libretro.py doesn't currently support deko3d contexts.
         Pull requests are welcome!
     """
 
@@ -319,12 +352,156 @@ class retro_hw_render_callback(Structure, NullPointerToNoneMixin):
         )
 
 
+@dataclass(init=False, slots=True)
+class retro_hw_shared_context(Structure):
+    r"""
+    Opaque handle to an OpenGL context made with :class:`retro_hw_shared_context_interface`.
+
+    Corresponds to :c:type:`retro_hw_shared_context` in ``libretro.h``.
+
+    .. note::
+        Unlike most other :mod:`ctypes`-wrapped ``struct``\s in libretro.py,
+        the fields in this class are not part of libretro.h.
+        They are provided as a convenience for :class:`.VideoDriver` implementations.
+
+        :term:`Core <core>`\s should treat instances of this class as opaque handles
+        and _not_ access or modify its fields directly.
+    """
+
+    id: int
+    """Opaque identifier for this context."""
+
+    _fields_ = (("id", c_uint64),)
+
+
+retro_hw_shared_context_create_t = TypedFunctionPointer[TypedPointer[retro_hw_shared_context], []]
+"""
+Make a new context in the share group of the core's context.
+
+Registered by the :term:`frontend` and called by the :term:`core`,
+on the thread that calls :c:func:`retro_run`, in ``context_reset`` or :c:func:`retro_run`.
+Each context costs the driver one, so a core makes them up front, one for each thread.
+``libretro.h`` declares this function pointer inline;
+the name is libretro.py's.
+
+:return: A :class:`~libretro.ctypes.c_void_ptr` to a new :class:`retro_hw_shared_context`
+    that is current on no thread,
+    or :obj:`None` if one couldn't be made.
+"""
+
+retro_hw_shared_context_make_current_t = TypedFunctionPointer[
+    c_bool, [TypedPointer[retro_hw_shared_context], CBoolArg]
+]
+"""
+Make a context current on the calling thread, or make none of these current.
+
+Registered by the :term:`frontend` and called by the :term:`core`.
+A context is current on one thread at a time.
+It has no window framebuffer:
+framebuffer 0 is neither drawn to nor read,
+and the context draws into framebuffers of its own.
+A core looks up functions with the hardware render callback's
+:attr:`~.retro_hw_render_callback.get_proc_address`,
+with this context current or the core's.
+``libretro.h`` declares this function pointer inline;
+the name is libretro.py's.
+
+:param ctx: The context.
+:param current: :obj:`True` to make ``ctx`` current on this thread,
+    :obj:`False` to make no context of these current.
+:return: :obj:`True` if it could.
+"""
+
+retro_hw_shared_context_destroy_t = TypedFunctionPointer[
+    None, [TypedPointer[retro_hw_shared_context]]
+]
+"""
+Destroy a context.
+
+Registered by the :term:`frontend` and called by the :term:`core`,
+on the thread that calls :c:func:`retro_run`, in :c:func:`retro_run` or ``context_destroy``.
+``libretro.h`` declares this function pointer inline;
+the name is libretro.py's.
+
+:param ctx: The context, which is current on no thread.
+"""
+
+
+@dataclass(init=False, slots=True)
+class retro_hw_shared_context_interface(Structure, NullPointerToNoneMixin):
+    """
+    The frontend's way to make OpenGL contexts for a core's own threads.
+
+    Corresponds to :c:type:`retro_hw_shared_context_interface` in ``libretro.h``.
+
+    It is for OpenGL and OpenGL ES hardware cores.
+    Each context is in the share group of the core's context,
+    with the same API, version, and profile,
+    so textures, buffers, shaders, programs, and syncs made on one are seen on the others.
+    Framebuffers and vertex arrays aren't shared, as in OpenGL.
+    A core can render on another thread this way,
+    into a texture of its own with a fence that its context waits on
+    before using it in :c:func:`retro_run`,
+    and compile shaders on threads of its own.
+
+    A core asks for the interface from ``context_reset`` or later.
+    It stays valid until ``context_destroy``,
+    before which the core destroys every context it made.
+    The request fails when the frontend can't make such contexts for its video driver,
+    and the core then keeps its OpenGL work on the thread that calls :c:func:`retro_run`.
+
+    .. seealso:: :attr:`.EnvironmentCall.GET_HW_SHARED_CONTEXT_INTERFACE`
+    """
+
+    interface_version: int
+    """:data:`RETRO_HW_SHARED_CONTEXT_INTERFACE_VERSION`."""
+
+    create: retro_hw_shared_context_create_t | None
+    """Makes a new context."""
+
+    make_current: retro_hw_shared_context_make_current_t | None
+    """Makes a context current on the calling thread, or none."""
+
+    destroy: retro_hw_shared_context_destroy_t | None
+    """Destroys a context."""
+
+    _fields_ = (
+        ("interface_version", c_uint),
+        ("create", retro_hw_shared_context_create_t),
+        ("make_current", retro_hw_shared_context_make_current_t),
+        ("destroy", retro_hw_shared_context_destroy_t),
+    )
+
+    def __deepcopy__(self, _):
+        """
+        Return a shallow copy.
+        Intended for use with :func:`copy.deepcopy`.
+
+        >>> import copy
+        >>> from libretro.api import retro_hw_shared_context_interface
+        >>> copy.deepcopy(retro_hw_shared_context_interface(1)).create is None
+        True
+        """
+        return retro_hw_shared_context_interface(
+            self.interface_version,
+            self.create,
+            self.make_current,
+            self.destroy,
+        )
+
+
 __all__ = [
+    "HW_FRAME_BUFFER_VALID",
+    "RETRO_HW_SHARED_CONTEXT_INTERFACE_VERSION",
     "HardwareContext",
     "retro_hw_context_reset_t",
+    "retro_hw_context_type",
     "retro_hw_get_current_framebuffer_t",
     "retro_hw_get_proc_address_t",
     "retro_hw_render_callback",
-    "HW_FRAME_BUFFER_VALID",
-    "retro_hw_context_type",
+    "retro_hw_shared_context",
+    "retro_hw_shared_context_create_t",
+    "retro_hw_shared_context_destroy_t",
+    "retro_hw_shared_context_interface",
+    "retro_hw_shared_context_make_current_t",
 ]

@@ -109,6 +109,8 @@ class PortState:
     def __getitem__(self, item: Literal[InputDevice.ANALOG]) -> AnalogState | None: ...
     @overload
     def __getitem__(self, item: Literal[InputDevice.POINTER]) -> PointerState | None: ...
+    @overload
+    def __getitem__(self, item: Literal[InputDevice.TOUCHPAD]) -> None: ...
 
     def __getitem__(self, item: InputDevice | int) -> DeviceState | None:
         """Return the state of a particular device on this port."""
@@ -127,6 +129,8 @@ class PortState:
                 return self.analog
             case InputDevice.POINTER:
                 return self.pointer
+            case InputDevice.TOUCHPAD:
+                return None  # Touchpad state isn't modeled yet
             case int():
                 raise IndexError(f"Index {item} is not a valid InputDevice")
             case _:
