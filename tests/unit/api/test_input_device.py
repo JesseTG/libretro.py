@@ -36,8 +36,21 @@ def test_input_device_flag_all_covers_known_devices() -> None:
         InputDeviceFlag.LIGHTGUN,
         InputDeviceFlag.ANALOG,
         InputDeviceFlag.POINTER,
+        InputDeviceFlag.TOUCHPAD,
     ):
         assert flag in InputDeviceFlag.ALL
+
+
+def test_input_device_flag_all_covers_every_device_but_none() -> None:
+    for device in InputDevice:
+        if device != InputDevice.NONE:
+            assert device.flag in InputDeviceFlag.ALL
+
+
+def test_input_device_touchpad() -> None:
+    assert InputDevice.TOUCHPAD.value == 7
+    assert InputDevice.TOUCHPAD.flag == InputDeviceFlag.TOUCHPAD
+    assert InputDeviceFlag.TOUCHPAD.value == 128
 
 
 def test_retro_input_descriptor_kwarg_init() -> None:

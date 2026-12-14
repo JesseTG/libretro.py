@@ -30,6 +30,7 @@ RETRO_DEVICE_KEYBOARD = 3
 RETRO_DEVICE_LIGHTGUN = 4
 RETRO_DEVICE_ANALOG = 5
 RETRO_DEVICE_POINTER = 6
+RETRO_DEVICE_TOUCHPAD = 7
 
 
 retro_input_poll_t = TypedFunctionPointer[None, []]
@@ -112,8 +113,10 @@ class InputDeviceFlag(IntFlag, boundary=CONFORM):
     LIGHTGUN = 1 << RETRO_DEVICE_LIGHTGUN
     ANALOG = 1 << RETRO_DEVICE_ANALOG
     POINTER = 1 << RETRO_DEVICE_POINTER
+    TOUCHPAD = 1 << RETRO_DEVICE_TOUCHPAD
+    """:attr:`InputDevice.TOUCHPAD` as a flag."""
 
-    ALL = JOYPAD | MOUSE | KEYBOARD | LIGHTGUN | ANALOG | POINTER
+    ALL = JOYPAD | MOUSE | KEYBOARD | LIGHTGUN | ANALOG | POINTER | TOUCHPAD
 
 
 class InputDevice(IntEnum):
@@ -134,6 +137,20 @@ class InputDevice(IntEnum):
     LIGHTGUN = RETRO_DEVICE_LIGHTGUN
     ANALOG = RETRO_DEVICE_ANALOG
     POINTER = RETRO_DEVICE_POINTER
+
+    TOUCHPAD = RETRO_DEVICE_TOUCHPAD
+    """
+    A controller's touchpad, such as the DualShock 4's or the DualSense's.
+
+    It isn't the screen, which :attr:`POINTER` is,
+    and a core can read both at once.
+    It's read per port with the pointer's IDs:
+    the X and Y of a finger across the touchpad's surface,
+    whether that finger is pressed,
+    and how many fingers are on it.
+    The index is the touchpad times 16 plus the finger.
+    A port whose controller has no touchpad answers 0 to every query.
+    """
 
     @property
     def flag(self) -> InputDeviceFlag:

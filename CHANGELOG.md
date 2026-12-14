@@ -12,8 +12,65 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Added bindings for everything `libretro.h` gained
+  up to RetroArch commit `fa5266d01e` (2026-12-09).
+- Added `EnvironmentCall`s 94 to 107
+  (`GET_AUDIO_SAMPLE_BATCH_MULTI` through `GET_CALENDAR_TIME_INTERFACE`)
+  and `SET_SERIALIZATION_QUIRKS_2`.
+- Added `libretro.api.decode` for video decoding.
+- Added `libretro.api.calendar` for the calendar time interface.
+  `retro_calendar_zone` is a `datetime.tzinfo`,
+  and `retro_calendar_time.datetime` converts a reading to an aware `datetime`.
+- Added `libretro.api.video.upscaler` for hardware upscalers.
+- Added `libretro.api.video.vr` and `libretro.api.input.vr`
+  for VR frame state, head poses, controller poses and hand tracking.
+- Added `libretro.api.video.views` for per-view rendering.
+  `retro_video_views` is a `Sequence` of `retro_video_view`.
+- Added `retro_audio_sample_multi_callback`, `AudioLayout` and `AudioSpeaker`
+  for multichannel audio.
+- Added `retro_savestate_lifetime`, `ExecutionPhase`
+  and `SavestateContext.SAME_INSTANCE_MANAGED`.
+- Added `RETRO_SENSOR_INDEX`, `RETRO_SENSOR_BASE` and `RETRO_SENSOR_SUBDEVICE`
+  for sensor sub-device IDs.
+- Added planar camera frames:
+  `retro_camera_planar_frame`, `CameraCapabilities.PLANAR`,
+  `CameraPlanarFlags` and `retro_camera_callback.frame_planar`.
+- Added the 17 functions of VFS versions 5 to 7 to `retro_vfs_interface`,
+  and the types they use.
+- Added `PixelFormat.SCRGB_RGBA16F`, `retro_hdr_metadata` and `retro_display_metadata`.
+- Added `retro_hw_shared_context_interface`,
+  `HardwareContext.RSX`, `HardwareContext.DEKO3D`,
+  `HardwareRenderInterfaceType.RSX`, `HardwareRenderInterfaceType.DEKO3D`,
+  `ContextNegotiationInterfaceType.D3D11` and `ContextNegotiationInterfaceType.D3D12`.
+- Added `InputDevice.TOUCHPAD` and `InputDeviceFlag.TOUCHPAD`.
+
+### Changed
+
+- `EnvironmentCall.SET_SERIALIZATION_QUIRKS` is now 44, as in `libretro.h`.
+  The legacy ID 87 is `SET_SERIALIZATION_QUIRKS_2`.
+- `InputDeviceFlag.ALL` now includes `InputDeviceFlag.TOUCHPAD`.
+  `PortState[InputDevice.TOUCHPAD]` is `None`,
+  so `IterableInputDriver` reads 0 for touchpads.
+- `HdrExpandGamut` and `HdrOutputMode` now type
+  `retro_hdr_metadata.expand_gamut` and `retro_hdr_metadata.output_mode`.
+- `retro_vfs_interface` and `retro_camera_callback` have new trailing fields,
+  so their sizes changed.
+
+### Removed
+
+- Removed `EnvironmentCall.SET_SERIALIZATION_QUIRKS_V1`,
+  `GET_SCREEN_10BPC_CAPABLE`, `GET_HDR_PAPER_WHITE_NITS`,
+  `GET_HDR_EXPAND_GAMUT`, `GET_HDR_OUTPUT_MODE` and `GET_HDR_MAX_NITS`,
+  along with `retro_hdr_expand_gamut`, `retro_hdr_output_mode`
+  and the environment drivers' handlers for these calls.
+  `libretro.h` no longer has them
+  (the first is now the same call as `SET_SERIALIZATION_QUIRKS`).
+
 ### Fixed
 
+- Fixed `EnvironmentCall.SET_NETPACKET_INTERFACE` being 76 instead of 78.
 - Fixed `CompositeEnvironmentDriver.video_refresh` raising `TypeError`
   when a core duped a frame by passing `NULL` to `retro_video_refresh_t`.
   `ctypes` reports a NULL `c_void_p`'s `value` as `None` rather than `0`,

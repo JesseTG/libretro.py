@@ -37,8 +37,6 @@ from libretro.api import (
     retro_game_geometry,
     retro_game_info_ext,
     retro_get_proc_address_interface,
-    retro_hdr_expand_gamut,
-    retro_hdr_output_mode,
     retro_hw_context_type,
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface,
@@ -464,21 +462,6 @@ class EnvironmentDriver(Protocol):
         return False
 
     def _get_memory_status(self, status: TypedPointer[retro_memory_status]) -> bool:
-        return False
-
-    def _get_screen_10bpc_capable(self, capable: TypedPointer[c_bool]) -> bool:
-        return False
-
-    def _get_hdr_paper_white_nits(self, nits: TypedPointer[c_float]) -> bool:
-        return False
-
-    def _get_hdr_expand_gamut(self, gamut: TypedPointer[retro_hdr_expand_gamut]) -> bool:
-        return False
-
-    def _get_hdr_output_mode(self, mode: TypedPointer[retro_hdr_output_mode]) -> bool:
-        return False
-
-    def _get_hdr_max_nits(self, nits: TypedPointer[c_float]) -> bool:
         return False
 
     def _get_vfs_authorized_locations(

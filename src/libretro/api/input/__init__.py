@@ -17,3 +17,4 @@ from .keyboard import *
 from .lightgun import *
 from .mouse import *
 from .pointer import *
+from .vr import *
