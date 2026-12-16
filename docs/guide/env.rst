@@ -66,7 +66,7 @@ and the driver interfaces that handle them.
     * - :attr:`~.EnvironmentCall.GET_SENSOR_INTERFACE`
       - :class:`.SensorDriver`
     * - :attr:`~.EnvironmentCall.GET_CAMERA_INTERFACE`
-      - Not supported
+      - :class:`.CameraDriver`
     * - :attr:`~.EnvironmentCall.GET_LOG_INTERFACE`
       - :class:`.LogDriver`
     * - :attr:`~.EnvironmentCall.GET_PERF_INTERFACE`
@@ -103,7 +103,7 @@ and the driver interfaces that handle them.
       - Not supported
     * - :attr:`~.EnvironmentCall.SET_SERIALIZATION_QUIRKS`
       - :attr:`.CompositeEnvironmentDriver.serialization_quirks`
-    * - :attr:`~.EnvironmentCall.SET_SERIALIZATION_QUIRKS_V1`
+    * - :attr:`~.EnvironmentCall.SET_SERIALIZATION_QUIRKS_2`
       - :attr:`.CompositeEnvironmentDriver.serialization_quirks`
     * - :attr:`~.EnvironmentCall.SET_HW_SHARED_CONTEXT`
       - :attr:`.VideoDriver.shared_context`
@@ -169,10 +169,10 @@ and the driver interfaces that handle them.
       - :attr:`.CompositeEnvironmentDriver.jit_capable`
     * - :attr:`~.EnvironmentCall.GET_MICROPHONE_INTERFACE`
       - :class:`.MicrophoneDriver`
-    * - :attr:`~.EnvironmentCall.SET_NETPACKET_INTERFACE`
-      - Not supported
     * - :attr:`~.EnvironmentCall.GET_DEVICE_POWER`
       - :attr:`.PowerDriver.device_power`
+    * - :attr:`~.EnvironmentCall.SET_NETPACKET_INTERFACE`
+      - Not supported
     * - :attr:`~.EnvironmentCall.GET_PLAYLIST_DIRECTORY`
       - :attr:`.PathDriver.playlist_dir`
     * - :attr:`~.EnvironmentCall.GET_FILE_BROWSER_START_DIRECTORY`
@@ -189,15 +189,37 @@ and the driver interfaces that handle them.
       - Not supported
     * - :attr:`~.EnvironmentCall.GET_MEMORY_STATUS`
       - Not supported
-    * - :attr:`~.EnvironmentCall.GET_SCREEN_10BPC_CAPABLE`
-      - Not supported
-    * - :attr:`~.EnvironmentCall.GET_HDR_PAPER_WHITE_NITS`
-      - Not supported
-    * - :attr:`~.EnvironmentCall.GET_HDR_EXPAND_GAMUT`
-      - Not supported
-    * - :attr:`~.EnvironmentCall.GET_HDR_OUTPUT_MODE`
-      - Not supported
-    * - :attr:`~.EnvironmentCall.GET_HDR_MAX_NITS`
-      - Not supported
     * - :attr:`~.EnvironmentCall.GET_VFS_AUTHORIZED_LOCATIONS`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_AUDIO_SAMPLE_BATCH_MULTI`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.SET_VIDEO_VIEWS`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_VIDEO_VIEWS_STATUS`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_VR_FRAME_STATE`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_VR_HEAD_POSE`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_VIDEO_DECODE_INTERFACE`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_VR_CONTROLLER_POSES`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_HDR_METADATA`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_DISPLAY_METADATA`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_HW_RENDER_UPSCALER_INTERFACE`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_HW_SHARED_CONTEXT_INTERFACE`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.SET_SAVESTATE_LIFETIME`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_EXECUTION_PHASE`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_CALENDAR_TIME_INTERFACE`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_VIDEO_SCREEN_BUFFER`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_LINK_INTERFACE`
       - Not supported

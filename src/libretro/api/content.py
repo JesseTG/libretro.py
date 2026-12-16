@@ -25,11 +25,12 @@ from ctypes import (
     c_size_t,
     c_ubyte,
     c_uint,
+    cast,
 )
 from dataclasses import dataclass
 from os import PathLike
 from types import MappingProxyType
-from typing import overload, override
+from typing import SupportsIndex, overload, override
 from zipfile import Path as ZipPath
 
 from libretro.api._utils import (
@@ -41,9 +42,6 @@ from libretro.api._utils import (
     mmap_file,
 )
 from libretro.ctypes import (
-    CBoolArg,
-    CIntArg,
-    CStringArg,
     TypedArray,
     TypedPointer,
     c_void_ptr,
@@ -223,9 +221,10 @@ class retro_game_info(Structure, NullPointerToNoneMixin):
         >>> addressof(info) == addressof(info2)
         False
         """
+        data = deepcopy_buffer(self.data, self.size)
         return retro_game_info(
             path=self.path,
-            data=deepcopy_buffer(self.data, self.size),
+            data=cast(data, c_void_ptr) if data else None,
             size=self.size,
             meta=self.meta,
         )
@@ -356,17 +355,17 @@ class retro_subsystem_rom_info(Structure, NullPointerToNoneMixin):
 
     def __init__(
         self,
-        desc: CStringArg | None = None,
-        valid_extensions: CStringArg | None = None,
-        need_fullpath: CBoolArg = False,
-        block_extract: CBoolArg = False,
-        required: CBoolArg = False,
+        desc: c_char_p | bytes | None = None,
+        valid_extensions: c_char_p | bytes | None = None,
+        need_fullpath: c_bool | bool = False,
+        block_extract: c_bool | bool = False,
+        required: c_bool | bool = False,
         memory: TypedPointer[retro_subsystem_memory_info]
         | TypedArray[retro_subsystem_memory_info]
         | Array[retro_subsystem_memory_info]
         | Sequence[retro_subsystem_memory_info]
         | None = None,
-        num_memory: CIntArg[c_uint] | None = None,
+        num_memory: c_uint | SupportsIndex | None = None,
     ):
         """
         Initialize a :class:`retro_subsystem_rom_info`.
@@ -627,14 +626,14 @@ class retro_subsystem_info(Structure, NullPointerToNoneMixin):
 
     def __init__(
         self,
-        desc: CStringArg | None = None,
-        ident: CStringArg | None = None,
+        desc: c_char_p | bytes | None = None,
+        ident: c_char_p | bytes | None = None,
         roms: TypedPointer[retro_subsystem_rom_info]
         | Array[retro_subsystem_rom_info]
         | Sequence[retro_subsystem_rom_info]
         | None = None,
-        num_roms: CIntArg[c_uint] | None = None,
-        id: CIntArg[c_uint] = 0,
+        num_roms: c_uint | SupportsIndex | None = None,
+        id: c_uint | SupportsIndex = 0,
     ):
         """
         Initialize a :class:`retro_subsystem_info`.
@@ -1294,6 +1293,7 @@ class retro_game_info_ext(Structure, NullPointerToNoneMixin):
         >>> copy.deepcopy(info).full_path
         b'/test.bin'
         """
+        data = deepcopy_buffer(self.data, self.size)
         return retro_game_info_ext(
             full_path=self.full_path,
             archive_path=self.archive_path,
@@ -1302,7 +1302,7 @@ class retro_game_info_ext(Structure, NullPointerToNoneMixin):
             name=self.name,
             ext=self.ext,
             meta=self.meta,
-            data=deepcopy_buffer(self.data, self.size),
+            data=cast(data, c_void_ptr) if data else None,
             size=self.size,
             file_in_archive=self.file_in_archive,
             persistent_data=self.persistent_data,

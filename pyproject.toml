@@ -35,12 +35,15 @@ docs = [
     'sphinx-copybutton == 0.5.2',
 
     # Need this fix for https://github.com/click-contrib/sphinx-click/issues/159
-    "sphinx-click@git+https://github.com/dionhaefner/sphinx-click#egg=82fed75",
+    "sphinx-click @ git+https://github.com/dionhaefner/sphinx-click@82fed753df074bb956e87b75abec027f177852ed",
     'furo == 2025.12.19',
 
     # Need to use this commit because the most recent release
     # is old and won't work with our version of Sphinx
-    'sphinxcontrib-prettyspecialmethods@git+https://github.com/sphinx-contrib/prettyspecialmethods#egg=38fb1b',
+    'sphinxcontrib-prettyspecialmethods @ git+https://github.com/sphinx-contrib/prettyspecialmethods@38fb1b784aa4a636d670f098dc5a6abf2de18c94',
+    # prettyspecialmethods imports pkg_resources,
+    # which setuptools 80.9 started warning about and 82 removed
+    'setuptools < 80.9',
     'sphinx-autodoc-typehints == 3.10.2',
 ]
 # Alias for "docs" because I'd always mix them up
@@ -51,8 +54,8 @@ test = [
     "pytest == 9.0.3",
     "pytest-xdist == 3.8.0",
     "pytest-isolated == 0.4.4",
-    "Pillow == 12.2.0",
-    "numpy == 2.4.6",
+    "Pillow == 13.0.0",
+    "numpy == 2.5.5",
     "hypothesis == 6.152.9",
     "pytest_assert_type == 0.1.5",
 ]
@@ -68,7 +71,8 @@ dev = [
 cli = ['typer == 0.25.1']
 opengl = ['moderngl[headless] >= 5.12', 'PyOpenGL == 3.1.*']
 opengl-window = ['moderngl-window == 3.*', "libretro.py[opengl]"]
-all = ["libretro.py[cli,opengl,opengl-window]"]
+pillow = ['Pillow >= 10.1']
+all = ["libretro.py[cli,opengl,opengl-window,pillow]"]
 
 [project.urls]
 Homepage = "https://github.com/JesseTG/libretro.py"

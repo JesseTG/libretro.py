@@ -26,3 +26,4 @@ python:
       extras:
         - cli
         - opengl-window
+        - pillow

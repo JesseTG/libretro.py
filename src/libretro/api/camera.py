@@ -11,25 +11,37 @@ Interface and types for providing video input to a :class:`.Core`.
 """
 
 from ctypes import (
+    POINTER,
     Structure,
     c_bool,
     c_float,
     c_int,
     c_size_t,
     c_uint,
+    c_uint8,
     c_uint32,
     c_uint64,
+    cast,
 )
 from dataclasses import dataclass
 from enum import IntEnum, IntFlag
 
-from libretro.api._utils import NullPointerToNoneMixin
-from libretro.ctypes import CIntArg, TypedFunctionPointer, TypedPointer
+from libretro.api._utils import (
+    NullPointerToNoneMixin,
+    address,
+    deepcopy_buffer,
+    deepcopy_plane,
+)
+from libretro.ctypes import CIntArg, TypedArray, TypedFunctionPointer, TypedPointer
 
 retro_camera_buffer = c_int
 RETRO_CAMERA_BUFFER_OPENGL_TEXTURE = 0
 RETRO_CAMERA_BUFFER_RAW_FRAMEBUFFER = RETRO_CAMERA_BUFFER_OPENGL_TEXTURE + 1
+RETRO_CAMERA_BUFFER_PLANAR = RETRO_CAMERA_BUFFER_RAW_FRAMEBUFFER + 1
 RETRO_CAMERA_BUFFER_DUMMY = 0x7FFFFFFF
+
+RETRO_CAMERA_PLANAR_FULL_RANGE = 1 << 0
+RETRO_CAMERA_PLANAR_BT709 = 1 << 1
 
 
 retro_camera_start_t = TypedFunctionPointer[c_bool, []]
@@ -123,6 +135,13 @@ class CameraCapabilities(IntEnum):
 
     OPENGL_TEXTURE = RETRO_CAMERA_BUFFER_OPENGL_TEXTURE
     RAW_FRAMEBUFFER = RETRO_CAMERA_BUFFER_RAW_FRAMEBUFFER
+    PLANAR = RETRO_CAMERA_BUFFER_PLANAR
+    """
+    Frames arrive as the capture device's own planar 4:2:0 YCbCr, without conversion.
+
+    A core that can sample or convert YCbCr should prefer this over :attr:`RAW_FRAMEBUFFER`,
+    which costs the frontend a conversion pass per frame.
+    """
 
     def flag(self) -> int:
         """
@@ -148,6 +167,131 @@ class CameraCapabilityFlags(IntFlag):
 
     OPENGL_TEXTURE = 1 << CameraCapabilities.OPENGL_TEXTURE
     RAW_FRAMEBUFFER = 1 << CameraCapabilities.RAW_FRAMEBUFFER
+    PLANAR = 1 << CameraCapabilities.PLANAR
+    """Frames delivered as planar YCbCr. See :attr:`.CameraCapabilities.PLANAR`."""
+
+
+class CameraPlanarFlags(IntFlag):
+    """
+    How to read the samples of a :class:`retro_camera_planar_frame`.
+
+    Corresponds to the ``RETRO_CAMERA_PLANAR_*`` constants in ``libretro.h``.
+    """
+
+    FULL_RANGE = RETRO_CAMERA_PLANAR_FULL_RANGE
+    """The luma plane is full range (0 to 255) rather than limited (16 to 235)."""
+
+    BT709 = RETRO_CAMERA_PLANAR_BT709
+    """Convert with the BT.709 matrix rather than BT.601."""
+
+
+@dataclass(init=False, slots=True)
+class retro_camera_planar_frame(Structure):
+    """
+    One 8-bit 4:2:0 YCbCr camera frame, as planes.
+
+    Corresponds to :c:type:`retro_camera_planar_frame` in ``libretro.h``.
+
+    It covers NV12, NV21, and I420 without a format tag:
+    the chroma planes have their own base pointers and a common sample step.
+    NV12 has ``planes[2] == planes[1] + 1`` with a :attr:`chroma_step` of 2,
+    NV21 is the other way round,
+    and I420 has two separate planes with a :attr:`chroma_step` of 1.
+    """
+
+    planes: TypedArray[TypedPointer[c_uint8]]
+    """
+    The Y, Cb, and Cr planes, owned by the frontend and read-only.
+
+    Valid only during the callback;
+    :func:`copy.deepcopy` copies them.
+    """
+
+    strides: TypedArray[c_size_t]
+    """Row strides of the three planes, in bytes."""
+
+    chroma_step: int
+    """Distance between horizontally adjacent chroma samples of one plane, in bytes: 1 or 2."""
+
+    width: int
+    """Width of the frame, in luma pixels."""
+
+    height: int
+    """Height of the frame, in luma pixels."""
+
+    rotation: int
+    """Degrees the frame must be rotated clockwise to be upright: 0, 90, 180, or 270."""
+
+    flags: CameraPlanarFlags
+    """How to read the samples."""
+
+    _fields_ = (
+        ("planes", POINTER(c_uint8) * 3),
+        ("strides", c_size_t * 3),
+        ("chroma_step", c_size_t),
+        ("width", c_uint),
+        ("height", c_uint),
+        ("rotation", c_uint),
+        ("flags", c_uint),
+    )
+
+    def __deepcopy__(self, _):
+        """
+        Return a deep copy of this frame, including its planes.
+
+        Chroma planes that are interleaved, as in NV12 and NV21, stay interleaved.
+
+        Intended for use with :func:`copy.deepcopy`.
+        """
+        y, cb, cr = self.planes
+        y_stride, cb_stride, cr_stride = self.strides
+        chroma_width = (self.width + 1) // 2
+        chroma_height = (self.height + 1) // 2
+        chroma_row = (chroma_width - 1) * self.chroma_step + 1 if chroma_width else 0
+
+        interleaved = (
+            self.chroma_step == 2
+            and cb_stride == cr_stride
+            and cb
+            and cr
+            and abs(address(cr) - address(cb)) == 1
+        )
+        if interleaved and chroma_row and chroma_height:
+            # Both chroma planes are in one buffer. Copy it once so that they stay interleaved.
+            cb_first = address(cb) < address(cr)
+            size = cb_stride * (chroma_height - 1) + chroma_row + 1
+            buffer = deepcopy_buffer(address(cb if cb_first else cr), size)
+            assert buffer is not None
+            low = cast(buffer, POINTER(c_uint8))
+            high = cast((c_uint8 * (size - 1)).from_buffer(buffer, 1), POINTER(c_uint8))
+            cb_copy, cr_copy = (low, high) if cb_first else (high, low)
+        else:
+            cb_copy = deepcopy_plane(cb, cb_stride, chroma_row, chroma_height)
+            cr_copy = deepcopy_plane(cr, cr_stride, chroma_row, chroma_height)
+
+        return retro_camera_planar_frame(
+            (deepcopy_plane(y, y_stride, self.width, self.height), cb_copy, cr_copy),
+            self.strides,
+            self.chroma_step,
+            self.width,
+            self.height,
+            self.rotation,
+            self.flags,
+        )
+
+
+retro_camera_frame_planar_t = TypedFunctionPointer[None, [TypedPointer[retro_camera_planar_frame]]]
+"""
+Deliver a new camera frame as the capture device's own planar YCbCr buffer.
+
+Registered by the :term:`core` and called by the :term:`frontend`.
+
+:param frame: The frame.
+    Its planes may be invalidated when this function returns,
+    so the core should make its own copy if it needs to retain them.
+
+Corresponds to :c:type:`retro_camera_frame_planar_t` in ``libretro.h``.
+"""
 
 
 @dataclass(init=False, slots=True)
@@ -206,7 +350,7 @@ class retro_camera_callback(Structure, NullPointerToNoneMixin):
     Called by the :class:`.CameraDriver` when it produces a frame backed by a raw framebuffer.
     Set by the :class:`.Core`.
 
-    .. seealso:: :attr:`.CameraDriver.frame_raw_framebuffer`
+    .. seealso:: :attr:`.RawFramebufferCameraDriver.frame_raw_framebuffer`
     """
 
     frame_opengl_texture: retro_camera_frame_opengl_texture_t | None
@@ -214,21 +358,34 @@ class retro_camera_callback(Structure, NullPointerToNoneMixin):
     Called by the :class:`.CameraDriver` when it produces a frame backed by an OpenGL texture.
     Set by the :class:`.Core`.
 
-    .. seealso:: :attr:`.CameraDriver.frame_opengl_texture`
+    .. seealso:: :attr:`.OpenGlCameraDriver.frame_opengl_texture`
     """
 
     initialized: retro_camera_lifetime_status_t | None
     """
-    Called by the :class:`.CameraDriver` after it's initialized. Set by the :class:`.Core`. Optional.
+    Called by the :term:`frontend` after the camera driver is initialized.
+    Set by the :class:`.Core`. Optional.
 
     .. seealso:: :attr:`.CameraDriver.initialized`
     """
 
     deinitialized: retro_camera_lifetime_status_t | None
     """
-    Called by the :class:`.CameraDriver` before it's deinitialized. Set by the :class:`.Core`. Optional.
+    Called by the :term:`frontend` before the camera driver is deinitialized.
+    Set by the :class:`.Core`. Optional.
 
     .. seealso:: :attr:`.CameraDriver.deinitialized`
+    """
+
+    frame_planar: retro_camera_frame_planar_t | None
+    """
+    Called when a frame is available as planar YCbCr. Set by the :class:`.Core`. Optional.
+
+    The frontend reads it only when :attr:`caps` has the
+    :attr:`~.CameraCapabilityFlags.PLANAR` bit,
+    so the struct of a core built against an older header may end before it.
+
+    .. seealso:: :attr:`.PlanarCameraDriver.frame_planar`
     """
 
     _fields_ = (
@@ -241,6 +398,7 @@ class retro_camera_callback(Structure, NullPointerToNoneMixin):
         ("frame_opengl_texture", retro_camera_frame_opengl_texture_t),
         ("initialized", retro_camera_lifetime_status_t),
         ("deinitialized", retro_camera_lifetime_status_t),
+        ("frame_planar", retro_camera_frame_planar_t),
     )
 
     def __deepcopy__(self, _):
@@ -270,6 +428,8 @@ class retro_camera_callback(Structure, NullPointerToNoneMixin):
             frame_opengl_texture=self.frame_opengl_texture,
             initialized=self.initialized,
             deinitialized=self.deinitialized,
+            # An older core's struct ends before frame_planar, so don't read it unasked.
+            frame_planar=self.frame_planar if self.caps & CameraCapabilityFlags.PLANAR else None,
         )
 
 
@@ -279,8 +439,11 @@ __all__ = [
     "retro_camera_lifetime_status_t",
     "retro_camera_frame_raw_framebuffer_t",
     "retro_camera_frame_opengl_texture_t",
+    "retro_camera_frame_planar_t",
+    "retro_camera_planar_frame",
     "retro_camera_callback",
     "CameraCapabilities",
     "CameraCapabilityFlags",
+    "CameraPlanarFlags",
     "retro_camera_buffer",
 ]

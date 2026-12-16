@@ -60,6 +60,7 @@ RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER = 40 | RETRO_ENVIRONMENT_EXPE
 RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE = 41 | RETRO_ENVIRONMENT_EXPERIMENTAL
 RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS = 42 | RETRO_ENVIRONMENT_EXPERIMENTAL
 RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE = 43 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS = 44
 RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT = 44 | RETRO_ENVIRONMENT_EXPERIMENTAL
 RETRO_ENVIRONMENT_GET_VFS_INTERFACE = 45 | RETRO_ENVIRONMENT_EXPERIMENTAL
 RETRO_ENVIRONMENT_GET_LED_INTERFACE = 46 | RETRO_ENVIRONMENT_EXPERIMENTAL
@@ -94,8 +95,8 @@ RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT = (
 )
 RETRO_ENVIRONMENT_GET_JIT_CAPABLE = 74
 RETRO_ENVIRONMENT_GET_MICROPHONE_INTERFACE = 75 | RETRO_ENVIRONMENT_EXPERIMENTAL
-RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE = 76
 RETRO_ENVIRONMENT_GET_DEVICE_POWER = 77 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE = 78
 RETRO_ENVIRONMENT_GET_PLAYLIST_DIRECTORY = 79
 RETRO_ENVIRONMENT_GET_FILE_BROWSER_START_DIRECTORY = 80
 RETRO_ENVIRONMENT_GET_TARGET_SAMPLE_RATE = 81 | RETRO_ENVIRONMENT_EXPERIMENTAL
@@ -104,14 +105,24 @@ RETRO_ENVIRONMENT_EXEC_MEM_ALLOC = 83
 RETRO_ENVIRONMENT_EXEC_MEM_FREE = 84
 RETRO_ENVIRONMENT_GET_AUDIO_SAMPLE_BATCH_FLOAT = 85 | RETRO_ENVIRONMENT_EXPERIMENTAL
 RETRO_ENVIRONMENT_GET_MEMORY_STATUS = 86 | RETRO_ENVIRONMENT_EXPERIMENTAL
-RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS = 87
-RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS_V1 = 44
-RETRO_ENVIRONMENT_GET_SCREEN_10BPC_CAPABLE = 88 | RETRO_ENVIRONMENT_EXPERIMENTAL
-RETRO_ENVIRONMENT_GET_HDR_PAPER_WHITE_NITS = 89 | RETRO_ENVIRONMENT_EXPERIMENTAL
-RETRO_ENVIRONMENT_GET_HDR_EXPAND_GAMUT = 90 | RETRO_ENVIRONMENT_EXPERIMENTAL
-RETRO_ENVIRONMENT_GET_HDR_OUTPUT_MODE = 91 | RETRO_ENVIRONMENT_EXPERIMENTAL
-RETRO_ENVIRONMENT_GET_HDR_MAX_NITS = 92 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS_2 = 87
 RETRO_ENVIRONMENT_GET_VFS_AUTHORIZED_LOCATIONS = 93 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_AUDIO_SAMPLE_BATCH_MULTI = 94 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_SET_VIDEO_VIEWS = 95 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_VIDEO_VIEWS_STATUS = 96 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_VR_FRAME_STATE = 97 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_VR_HEAD_POSE = 98 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_VIDEO_DECODE_INTERFACE = 99 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_VR_CONTROLLER_POSES = 100 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_HDR_METADATA = 101 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_DISPLAY_METADATA = 102 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE = 103 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_HW_SHARED_CONTEXT_INTERFACE = 104 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_SET_SAVESTATE_LIFETIME = 105 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_EXECUTION_PHASE = 106 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_CALENDAR_TIME_INTERFACE = 107 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER = 108 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_LINK_INTERFACE = 109 | RETRO_ENVIRONMENT_EXPERIMENTAL
 
 RETRO_API_VERSION = 1
 
@@ -330,16 +341,12 @@ class EnvironmentCall(IntEnum):
     .. seealso:: :class:`.SerializationQuirks`
     """
 
-    SET_SERIALIZATION_QUIRKS_V1 = RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS_V1
+    SET_SERIALIZATION_QUIRKS_2 = RETRO_ENVIRONMENT_SET_SERIALIZATION_QUIRKS_2
     """
-    The identifier that :attr:`SET_SERIALIZATION_QUIRKS` used before it was renumbered to 87,
-    kept so that cores built against older copies of ``libretro.h`` still work.
+    A compatibility shim for :attr:`SET_SERIALIZATION_QUIRKS`.
 
-    ``libretro.h`` moved this environment call off 44
-    because that number was also used by :attr:`SET_HW_SHARED_CONTEXT`
-    (as ``44 | RETRO_ENVIRONMENT_EXPERIMENTAL``, so the two values never actually collided).
-    RetroArch itself no longer answers the old identifier,
-    but libretro.py accepts both so that existing cores remain usable as test subjects.
+    Cores should avoid it, as frontends support it less well.
+    libretro.py handles both the same way.
 
     .. seealso:: :class:`.SerializationQuirks`
     """
@@ -494,12 +501,12 @@ class EnvironmentCall(IntEnum):
     .. seealso:: :class:`.MicrophoneDriver`
     """
 
-    SET_NETPACKET_INTERFACE = RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE
     GET_DEVICE_POWER = RETRO_ENVIRONMENT_GET_DEVICE_POWER
     """
     .. seealso:: :class:`.PowerDriver`
     """
 
+    SET_NETPACKET_INTERFACE = RETRO_ENVIRONMENT_SET_NETPACKET_INTERFACE
     GET_PLAYLIST_DIRECTORY = RETRO_ENVIRONMENT_GET_PLAYLIST_DIRECTORY
     """
     .. seealso:: :attr:`.PathDriver.playlist_dir`
@@ -533,27 +540,121 @@ class EnvironmentCall(IntEnum):
     .. seealso:: :class:`.retro_memory_status`
     """
 
-    GET_SCREEN_10BPC_CAPABLE = RETRO_ENVIRONMENT_GET_SCREEN_10BPC_CAPABLE
-    """
-    .. seealso:: :attr:`.PixelFormat.XRGB2101010`
-    """
-
-    GET_HDR_PAPER_WHITE_NITS = RETRO_ENVIRONMENT_GET_HDR_PAPER_WHITE_NITS
-    GET_HDR_EXPAND_GAMUT = RETRO_ENVIRONMENT_GET_HDR_EXPAND_GAMUT
-    """
-    .. seealso:: :class:`.HdrExpandGamut`
-    """
-
-    GET_HDR_OUTPUT_MODE = RETRO_ENVIRONMENT_GET_HDR_OUTPUT_MODE
-    """
-    .. seealso:: :class:`.HdrOutputMode`
-    """
-
-    GET_HDR_MAX_NITS = RETRO_ENVIRONMENT_GET_HDR_MAX_NITS
-
     GET_VFS_AUTHORIZED_LOCATIONS = RETRO_ENVIRONMENT_GET_VFS_AUTHORIZED_LOCATIONS
     """
     .. seealso:: :class:`.retro_vfs_authorized_locations`
+    """
+
+    GET_AUDIO_SAMPLE_BATCH_MULTI = RETRO_ENVIRONMENT_GET_AUDIO_SAMPLE_BATCH_MULTI
+    """
+    Get callbacks that take multi-channel audio.
+
+    .. seealso:: :class:`.retro_audio_sample_multi_callback`
+    """
+
+    SET_VIDEO_VIEWS = RETRO_ENVIRONMENT_SET_VIDEO_VIEWS
+    """
+    Describe how the core's frame divides into screens and eyes.
+
+    .. seealso:: :class:`.retro_video_views`
+    """
+
+    GET_VIDEO_VIEWS_STATUS = RETRO_ENVIRONMENT_GET_VIDEO_VIEWS_STATUS
+    """
+    Ask whether the frontend presents views, and whether it shows both eyes.
+
+    .. seealso:: :class:`.VideoViewsStatus`
+    """
+
+    GET_VR_FRAME_STATE = RETRO_ENVIRONMENT_GET_VR_FRAME_STATE
+    """
+    Get each eye's pose and field of view for the current frame.
+
+    .. seealso:: :class:`.retro_vr_frame_state`
+    """
+
+    GET_VR_HEAD_POSE = RETRO_ENVIRONMENT_GET_VR_HEAD_POSE
+    """
+    Get the headset's current pose and motion.
+
+    .. seealso:: :class:`.retro_vr_head_pose`
+    """
+
+    GET_VIDEO_DECODE_INTERFACE = RETRO_ENVIRONMENT_GET_VIDEO_DECODE_INTERFACE
+    """
+    Get the frontend's H.264 decoder.
+
+    .. seealso:: :class:`.retro_video_decode_interface`
+    """
+
+    GET_VR_CONTROLLER_POSES = RETRO_ENVIRONMENT_GET_VR_CONTROLLER_POSES
+    """
+    Get the poses of the user's motion controllers and hands.
+
+    .. seealso:: :class:`.retro_vr_controller_poses`
+    """
+
+    GET_HDR_METADATA = RETRO_ENVIRONMENT_GET_HDR_METADATA
+    """
+    Get the frontend's HDR presentation settings.
+
+    .. seealso:: :class:`.retro_hdr_metadata`
+    """
+
+    GET_DISPLAY_METADATA = RETRO_ENVIRONMENT_GET_DISPLAY_METADATA
+    """
+    Get the display's geometry and color capabilities, plus the HDR settings.
+
+    .. seealso:: :class:`.retro_display_metadata`
+    """
+
+    GET_HW_RENDER_UPSCALER_INTERFACE = RETRO_ENVIRONMENT_GET_HW_RENDER_UPSCALER_INTERFACE
+    """
+    Get the frontend's temporal upscaler.
+
+    .. seealso:: :class:`.retro_hw_render_upscaler_interface`
+    """
+
+    GET_HW_SHARED_CONTEXT_INTERFACE = RETRO_ENVIRONMENT_GET_HW_SHARED_CONTEXT_INTERFACE
+    """
+    Get functions that create GPU contexts for the core's own threads.
+
+    .. seealso:: :class:`.retro_hw_shared_context_interface`
+    """
+
+    SET_SAVESTATE_LIFETIME = RETRO_ENVIRONMENT_SET_SAVESTATE_LIFETIME
+    """
+    Register callbacks for the lifetime of same-instance savestates.
+
+    .. seealso:: :class:`.retro_savestate_lifetime`
+    """
+
+    GET_EXECUTION_PHASE = RETRO_ENVIRONMENT_GET_EXECUTION_PHASE
+    """
+    Ask what the frontend will do with this frame's state.
+
+    .. seealso:: :class:`.ExecutionPhase`
+    """
+
+    GET_CALENDAR_TIME_INTERFACE = RETRO_ENVIRONMENT_GET_CALENDAR_TIME_INTERFACE
+    """
+    Get functions that read calendar time and the time zone.
+
+    .. seealso:: :class:`.retro_calendar_time_interface`
+    """
+
+    GET_VIDEO_SCREEN_BUFFER = RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER
+    """
+    Borrow a buffer from the frontend for an image screen's pixels.
+
+    .. seealso:: :class:`.retro_video_screen_buffer`
+    """
+
+    GET_LINK_INTERFACE = RETRO_ENVIRONMENT_GET_LINK_INTERFACE
+    """
+    Get functions that exchange messages with other emulated consoles.
+
+    .. seealso:: :class:`.retro_link_interface`
     """
 
 

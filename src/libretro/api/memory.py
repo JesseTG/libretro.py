@@ -6,9 +6,9 @@ from collections.abc import Iterator, Sequence
 from ctypes import POINTER, Array, Structure, c_char_p, c_size_t, c_uint, c_uint8, c_uint64
 from dataclasses import dataclass
 from enum import IntFlag
-from typing import overload
+from typing import SupportsIndex, overload
 
-from libretro.ctypes import CIntArg, TypedArray, TypedPointer, c_void_ptr
+from libretro.ctypes import TypedArray, TypedPointer, c_void_ptr
 
 from ._utils import MemoDict, NullPointerToNoneMixin, deepcopy_array
 
@@ -345,7 +345,7 @@ class retro_memory_map(Structure, NullPointerToNoneMixin):
         | Array[retro_memory_descriptor]
         | Sequence[retro_memory_descriptor]
         | None = None,
-        num_descriptors: CIntArg[c_uint] | None = None,
+        num_descriptors: c_uint | SupportsIndex | None = None,
     ):
         """
         Initialize a :class:`retro_memory_map`.

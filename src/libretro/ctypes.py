@@ -131,9 +131,8 @@ from typing import (
     TYPE_CHECKING,
     Protocol,
     Self,
-    SupportsBytes,
     SupportsFloat,
-    SupportsInt,
+    SupportsIndex,
     overload,
     override,
 )
@@ -176,8 +175,8 @@ class AsParameter[T: _CDataType](Protocol):
     A type that can be converted to a ctypes object
     with the ``_as_parameter_`` property.
 
-    Any object that implements this protocol may be passed where
-    :mod:`ctypes` expects a primitive C type;
+    Any object that implements this protocol may be passed as a function argument
+    where :mod:`ctypes` expects a primitive C type;
     the marshalling layer consults ``_as_parameter_`` to obtain the
     underlying :mod:`ctypes` value:
 
@@ -188,6 +187,8 @@ class AsParameter[T: _CDataType](Protocol):
     >>> echo = CFUNCTYPE(c_int, c_int)(lambda x: x)
     >>> echo(Boxed(42))
     42
+
+    Struct fields, array elements and pointer targets ignore ``_as_parameter_``.
     """
 
     @property
@@ -262,13 +263,18 @@ if TYPE_CHECKING:
     type CBoolArg = ConvertibleToPrimitive[c_bool, bool]
     """A type that can be used as an argument for a C :c:type:`c_bool` parameter."""
 
-    type CIntArg[T: CUint | CInt] = ConvertibleToPrimitive[T, int] | SupportsInt
+    type CIntArg[T: CUint | CInt] = ConvertibleTo[T] | SupportsIndex
     """A type that can be used as an argument for a C integer parameter."""
 
-    type CFloatArg[T: CReal] = ConvertibleToPrimitive[T, float] | SupportsFloat
+    type CFloatArg[T: CReal] = ConvertibleTo[T] | SupportsFloat | SupportsIndex
     """A type that can be used as an argument for a C floating-point parameter."""
 
-    type CStringArg = ConvertibleToPrimitive[c_char_p, bytes] | SupportsBytes
+    type CStringArg = (
+        ConvertibleTo[c_char_p]
+        | ConvertibleTo[Array[c_char]]
+        | ConvertibleTo[_Pointer[c_char]]
+        | bytes
+    )
     """A type that can be used as an argument for a C ``char *`` parameter."""
 
     type Pointer[T: _CDataType] = _Pointer[T]
@@ -344,19 +350,21 @@ if TYPE_CHECKING:
         def raw(self: TypedArray[c_char], value: Buffer) -> None: ...
 
         @overload
-        def __init__(self, *args: ConvertibleTo[T]) -> None: ...
+        def __init__(self, *args: T) -> None: ...
 
         @overload
-        def __init__[I: CInt | CUint](self: TypedArray[I], *args: ConvertibleTo[I]) -> None: ...
+        def __init__[I: CInt | CUint](self: TypedArray[I], *args: I) -> None: ...
 
         @overload
-        def __init__[F: CReal](self: TypedArray[F], *args: ConvertibleTo[F]) -> None: ...
+        def __init__[F: CReal](self: TypedArray[F], *args: F) -> None: ...
 
         @overload
-        def __init__[S: Structure](self: TypedArray[S], *args: ConvertibleTo[S]) -> None: ...
+        def __init__[S: Structure](self: TypedArray[S], *args: S) -> None: ...
+
+        # Pyright takes the first matching overload, so catch-alls go last.
 
         @overload
-        def __getitem__(self, key: int, /) -> T: ...
+        def __getitem__(self: TypedArray[c_bool], key: int, /) -> bool: ...
 
         @overload
         def __getitem__[I: CInt | CUint](self: TypedArray[I], key: int, /) -> int: ...
@@ -365,15 +373,22 @@ if TYPE_CHECKING:
         def __getitem__[F: CReal](self: TypedArray[F], key: int, /) -> float: ...
 
         @overload
+        def __getitem__(self: TypedArray[c_char], key: int, /) -> bytes: ...
+
+        @overload
+        def __getitem__(self: TypedArray[c_char_p], key: int, /) -> bytes | None: ...
+
+        @overload
+        def __getitem__(self: TypedArray[c_void_p], key: int, /) -> int | None: ...
+
+        @overload
         def __getitem__[S: Structure](self: TypedArray[S], key: int, /) -> S: ...
 
         @overload
-        def __getitem__[P: _CDataType](
-            self: TypedArray[TypedArray[P]] | TypedArray[_Pointer[P]], key: int, /
-        ) -> TypedArray[P]: ...
+        def __getitem__(self, key: int, /) -> T: ...
 
         @overload
-        def __getitem__(self, key: slice[T], /) -> list[T]: ...
+        def __getitem__(self: TypedArray[c_bool], key: slice, /) -> list[bool]: ...
 
         @overload
         def __getitem__[I: CInt | CUint](self: TypedArray[I], key: slice, /) -> list[int]: ...
@@ -382,79 +397,159 @@ if TYPE_CHECKING:
         def __getitem__[F: CReal](self: TypedArray[F], key: slice, /) -> list[float]: ...
 
         @overload
+        def __getitem__(self: TypedArray[c_char], key: slice, /) -> bytes: ...
+
+        @overload
+        def __getitem__(self: TypedArray[c_char_p], key: slice, /) -> list[bytes | None]: ...
+
+        @overload
+        def __getitem__(self: TypedArray[c_void_p], key: slice, /) -> list[int | None]: ...
+
+        @overload
         def __getitem__[S: Structure](self: TypedArray[S], key: slice, /) -> list[S]: ...
 
         @overload
-        def __getitem__[P: _CDataType](  # pyright: ignore[reportIncompatibleMethodOverride]
-            self: TypedArray[TypedArray[P]] | TypedArray[_Pointer[P]], key: slice, /
-        ) -> list[TypedArray[P]]: ...
+        def __getitem__(self, key: slice, /) -> list[T]: ...
 
-        # pyright triggers reportIncompatibleMethodOverride here because
-        # it claims that not all overloads of the base type are covered;
-        # not sure if it's a false positive or if the overloads are actually incompatible.
-        # The error occurred in 1.1.409, but not 1.1.408; no idea why.
-        # Same goes for __setitem__ below.
+        # Not ConvertibleTo or the C*Arg aliases: ctypes reads _as_parameter_ only for arguments.
 
         @override
         @overload
-        def __setitem__(self, key: int, value: ConvertibleTo[T], /) -> None: ...
+        def __setitem__(self: TypedArray[c_bool], key: int, value: c_bool | bool, /) -> None: ...
 
         @overload
         def __setitem__[I: CInt | CUint](
-            self: TypedArray[I], key: int, value: ConvertibleTo[I], /
+            self: TypedArray[I], key: int, value: I | SupportsIndex, /
         ) -> None: ...
 
         @overload
         def __setitem__[F: CReal](
-            self: TypedArray[F], key: int, value: ConvertibleTo[F], /
-        ) -> None: ...
-
-        @overload
-        def __setitem__[S: Structure](
-            self: TypedArray[S], key: int, value: ConvertibleTo[S], /
-        ) -> None: ...
-
-        @overload
-        def __setitem__[P: _CDataType](
-            self: TypedArray[TypedArray[P]] | TypedArray[_Pointer[P]],
+            self: TypedArray[F],
             key: int,
-            value: ConvertibleTo[TypedArray[P]] | ConvertibleTo[_Pointer[P]],
+            value: F | SupportsFloat | SupportsIndex,
             /,
         ) -> None: ...
 
         @overload
         def __setitem__(
-            self, key: slice[ConvertibleTo[T]], value: Iterable[ConvertibleTo[T]], /
+            self: TypedArray[c_char], key: int, value: c_char | bytes | int, /
+        ) -> None: ...
+
+        @overload
+        def __setitem__(
+            self: TypedArray[c_char_p], key: int, value: c_char_p | bytes | None, /
+        ) -> None: ...
+
+        @overload
+        def __setitem__(
+            self: TypedArray[c_void_p], key: int, value: c_void_p | int | None, /
+        ) -> None: ...
+
+        @overload
+        def __setitem__(
+            self: TypedArray[c_void_ptr],
+            key: int,
+            value: c_void_ptr | int | None,
+            /,
+        ) -> None: ...
+
+        @overload
+        def __setitem__[S: Structure](self: TypedArray[S], key: int, value: S, /) -> None: ...
+
+        @overload
+        def __setitem__[P: _CDataType](
+            self: TypedArray[TypedPointer[P]] | TypedArray[_Pointer[P]],
+            key: int,
+            value: TypedArray[P] | _Pointer[P] | None,
+            /,
+        ) -> None: ...
+
+        @overload
+        def __setitem__(self, key: int, value: T, /) -> None: ...
+
+        @overload
+        def __setitem__(
+            self: TypedArray[c_bool], key: slice, value: Iterable[c_bool | bool], /
         ) -> None: ...
 
         @overload
         def __setitem__[I: CInt | CUint](
-            self: TypedArray[I], key: slice, value: Iterable[ConvertibleTo[I]], /
+            self: TypedArray[I], key: slice, value: Iterable[I | SupportsIndex], /
         ) -> None: ...
 
         @overload
         def __setitem__[F: CReal](
-            self: TypedArray[F], key: slice, value: Iterable[ConvertibleTo[F]], /
+            self: TypedArray[F],
+            key: slice,
+            value: Iterable[F | SupportsFloat | SupportsIndex],
+            /,
+        ) -> None: ...
+
+        @overload
+        def __setitem__(
+            self: TypedArray[c_char],
+            key: slice,
+            value: Iterable[c_char | bytes | int],
+            /,
+        ) -> None: ...
+
+        @overload
+        def __setitem__(
+            self: TypedArray[c_char_p],
+            key: slice,
+            value: Iterable[c_char_p | bytes | None],
+            /,
+        ) -> None: ...
+
+        @overload
+        def __setitem__(
+            self: TypedArray[c_void_p],
+            key: slice,
+            value: Iterable[c_void_p | int | None],
+            /,
+        ) -> None: ...
+
+        @overload
+        def __setitem__(
+            self: TypedArray[c_void_ptr],
+            key: slice,
+            value: Iterable[c_void_ptr | int | None],
+            /,
         ) -> None: ...
 
         @overload
         def __setitem__[S: Structure](
-            self: TypedArray[S], key: slice, value: Iterable[ConvertibleTo[S]], /
+            self: TypedArray[S], key: slice, value: Iterable[S], /
         ) -> None: ...
 
         @overload
-        def __setitem__[P: _CDataType](  # pyright: ignore[reportIncompatibleMethodOverride]
-            self: TypedArray[TypedArray[P]] | TypedArray[_Pointer[P]],
+        def __setitem__[P: _CDataType](
+            self: TypedArray[TypedPointer[P]] | TypedArray[_Pointer[P]],
             key: slice,
-            value: Iterable[ConvertibleTo[TypedArray[P]] | ConvertibleTo[_Pointer[P]]],
+            value: Iterable[TypedArray[P] | _Pointer[P] | None],
             /,
         ) -> None: ...
+
+        @overload
+        def __setitem__(self, key: slice, value: Iterable[T], /) -> None: ...
+
+        @overload
+        def __iter__(self: TypedArray[c_bool]) -> Iterator[bool]: ...
 
         @overload
         def __iter__[I: CInt | CUint](self: TypedArray[I]) -> Iterator[int]: ...
 
         @overload
         def __iter__[F: CReal](self: TypedArray[F]) -> Iterator[float]: ...
+
+        @overload
+        def __iter__(self: TypedArray[c_char]) -> Iterator[bytes]: ...
+
+        @overload
+        def __iter__(self: TypedArray[c_char_p]) -> Iterator[bytes | None]: ...
+
+        @overload
+        def __iter__(self: TypedArray[c_void_p]) -> Iterator[int | None]: ...
 
         @overload
         def __iter__[S: Structure](self: TypedArray[S]) -> Iterator[S]: ...
@@ -473,6 +568,8 @@ if TYPE_CHECKING:
         returned by indexing based on the :mod:`ctypes` referent type ``T``.
         """
 
+        # Pyright takes the first matching overload, so catch-alls go last.
+
         @overload
         def __getitem__(self: TypedPointer[c_bool], key: int, /) -> bool: ...
 
@@ -483,7 +580,13 @@ if TYPE_CHECKING:
         def __getitem__[F: CReal](self: TypedPointer[F], key: int, /) -> float: ...
 
         @overload
-        def __getitem__(self: TypedPointer[c_char_p], key: int, /) -> bytes: ...
+        def __getitem__(self: TypedPointer[c_char], key: int, /) -> bytes: ...
+
+        @overload
+        def __getitem__(self: TypedPointer[c_char_p], key: int, /) -> bytes | None: ...
+
+        @overload
+        def __getitem__(self: TypedPointer[c_void_p], key: int, /) -> int | None: ...
 
         @overload
         def __getitem__[S: Structure](self: TypedPointer[S], key: int, /) -> S: ...
@@ -492,6 +595,9 @@ if TYPE_CHECKING:
         def __getitem__[P: _CDataType](
             self: TypedPointer[TypedPointer[P]] | TypedPointer[_Pointer[P]], key: int, /
         ) -> TypedPointer[P]: ...
+
+        @overload
+        def __getitem__(self, key: int, /) -> T: ...
 
         @overload
         def __getitem__(self: TypedPointer[c_bool], key: slice, /) -> list[bool]: ...
@@ -503,7 +609,13 @@ if TYPE_CHECKING:
         def __getitem__[F: CReal](self: TypedPointer[F], key: slice, /) -> list[float]: ...
 
         @overload
-        def __getitem__(self: TypedPointer[c_char_p], key: slice, /) -> list[bytes]: ...
+        def __getitem__(self: TypedPointer[c_char], key: slice, /) -> bytes: ...
+
+        @overload
+        def __getitem__(self: TypedPointer[c_char_p], key: slice, /) -> list[bytes | None]: ...
+
+        @overload
+        def __getitem__(self: TypedPointer[c_void_p], key: slice, /) -> list[int | None]: ...
 
         @overload
         def __getitem__[S: Structure](self: TypedPointer[S], key: slice, /) -> list[S]: ...
@@ -514,33 +626,56 @@ if TYPE_CHECKING:
         ) -> list[TypedPointer[P]]: ...
 
         @overload
-        def __setitem__(self: TypedPointer[c_bool], key: int, value: CBoolArg, /) -> None: ...
+        def __getitem__(self, key: slice, /) -> list[T]: ...
+
+        # Not ConvertibleTo or the C*Arg aliases: ctypes reads _as_parameter_ only for arguments.
+
+        @overload
+        def __setitem__(self: TypedPointer[c_bool], key: int, value: c_bool | bool, /) -> None: ...
 
         @overload
         def __setitem__[I: CInt | CUint](
-            self: TypedPointer[I], key: int, value: CIntArg[I], /
+            self: TypedPointer[I], key: int, value: I | SupportsIndex, /
         ) -> None: ...
 
         @overload
         def __setitem__[F: CReal](
-            self: TypedPointer[F], key: int, value: CFloatArg[F], /
+            self: TypedPointer[F], key: int, value: F | SupportsFloat | SupportsIndex, /
         ) -> None: ...
 
         @overload
-        def __setitem__(self: TypedPointer[c_char_p], key: int, value: CStringArg, /) -> None: ...
+        def __setitem__(
+            self: TypedPointer[c_char], key: int, value: c_char | bytes | int, /
+        ) -> None: ...
 
         @overload
-        def __setitem__[S: Structure](
-            self: TypedPointer[S], key: int, value: ConvertibleTo[S], /
+        def __setitem__(
+            self: TypedPointer[c_char_p], key: int, value: c_char_p | bytes | None, /
         ) -> None: ...
+
+        @overload
+        def __setitem__(
+            self: TypedPointer[c_void_p], key: int, value: c_void_p | int | None, /
+        ) -> None: ...
+
+        @overload
+        def __setitem__(
+            self: TypedPointer[c_void_ptr], key: int, value: c_void_ptr | int | None, /
+        ) -> None: ...
+
+        @overload
+        def __setitem__[S: Structure](self: TypedPointer[S], key: int, value: S, /) -> None: ...
 
         @overload
         def __setitem__[P: _CDataType](
             self: TypedPointer[TypedPointer[P]] | TypedPointer[_Pointer[P]],
             key: int,
-            value: ConvertibleTo[TypedPointer[P]] | ConvertibleTo[_Pointer[P]],
+            value: TypedPointer[P] | _Pointer[P] | None,
             /,
         ) -> None: ...
+
+        @overload
+        def __setitem__(self, key: int, value: T, /) -> None: ...
 
         def __bool__(self) -> bool:
             """Return :obj:`True` if this pointer is non-null."""

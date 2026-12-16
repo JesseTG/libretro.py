@@ -14,6 +14,7 @@ from collections.abc import Buffer, Generator, Iterator, Sized
 from contextlib import contextmanager
 from copy import deepcopy
 from ctypes import (
+    POINTER,
     Array,
     _Pointer,
     addressof,
@@ -185,6 +186,16 @@ def deepcopy_buffer(ptr: c_void_p | int, size: int) -> Array[c_uint8] | None: ..
 
 
 def deepcopy_buffer(ptr: c_void_p | int | None, size: int) -> Array[c_uint8] | None:
+    """
+    Copy a buffer.
+
+    :param ptr: The buffer's first byte.
+    :param size: Size of the buffer, in bytes.
+    :return: The copy, or :obj:`None` if ``ptr`` is ``NULL`` or ``size`` is 0.
+        ``void *`` fields reject arrays, so :func:`~ctypes.cast` it before storing it in one.
+        The pointer keeps the copy alive.
+    :raises TypeError: If ``ptr`` isn't a ``void *`` or an address.
+    """
     if ptr is not None and not isinstance(ptr, (c_void_p, int)):
         raise TypeError(f"Expected c_void_p or int, got {type(ptr).__name__}")
 
@@ -202,6 +213,29 @@ def deepcopy_buffer(ptr: c_void_p | int | None, size: int) -> Array[c_uint8] | N
     array_type = c_uint8 * size
     existing_buffer = memoryview_at(address, size, True)
     return array_type.from_buffer_copy(existing_buffer)
+
+
+def deepcopy_plane(
+    plane: _Pointer[c_uint8], stride: int, row_bytes: int, rows: int
+) -> _Pointer[c_uint8]:
+    """
+    Copy one plane of an image, reading no further than the end of its last row.
+
+    :param plane: The plane's first byte.
+    :param stride: Distance between the starts of adjacent rows, in bytes.
+    :param row_bytes: Bytes used in each row.
+    :param rows: Number of rows.
+    :return: A pointer that owns the copy,
+        or a ``NULL`` pointer if ``plane`` is ``NULL`` or empty.
+    """
+    if not plane or not row_bytes or not rows:
+        return POINTER(c_uint8)()
+
+    buffer = deepcopy_buffer(address(plane), stride * (rows - 1) + row_bytes)
+    if buffer is None:
+        return POINTER(c_uint8)()
+
+    return cast(buffer, POINTER(c_uint8))
 
 
 @contextmanager
@@ -288,6 +322,7 @@ __all__ = [
     "from_zero_terminated",
     "deepcopy_array",
     "deepcopy_buffer",
+    "deepcopy_plane",
     "mmap_file",
     "addressof_buffer",
     "memoryview_at",

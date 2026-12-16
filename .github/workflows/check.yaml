@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
         # NOTE: If we ever add Direct3D-backed video drivers,
         # we may want to do type-checking on Windows as well
         # (to handle both Direct3D APIs and their absence).
@@ -112,13 +112,11 @@ jobs:
           - "cp313"
           - "cp314"
           - "cp314t"
-          # TODO: Enable these once Python 3.15 is finalized
-          # - "cp315"
-          # - "cp315t"
+          - "cp315"
+          - "cp315t"
         platform:
           - win_amd64
-          # TODO: Produce win_arm64 builds
-          # - win_arm64
+          - win_arm64
           - macosx_x86_64
           - macosx_arm64
           - manylinux_x86_64
@@ -128,8 +126,8 @@ jobs:
           # (GHA will add a "runner" field to the jobs with the given "platform" field)
           - platform: win_amd64
             runner: windows-latest
-          # - platform: win_arm64
-          #   runner: windows-11-arm
+          - platform: win_arm64
+            runner: windows-11-arm
           - platform: macosx_x86_64
             runner: macos-26-intel
           - platform: macosx_arm64
@@ -139,20 +137,7 @@ jobs:
           - platform: manylinux_aarch64
             runner: ubuntu-24.04-arm
 
-          # Allow these jobs to fail, since they're not fully supported yet
-          # (Python 3.15 is in beta as of now)
-          # TODO: Enable these once Python 3.15 is finalized
-          # - python: cp315
-          #   experimental: true
-          # - python: cp315t
-          #   experimental: true
-          # Haven't figured out how to install GCC for ARM on the windows-11-arm runner
-          # (The current CMake args for Windows picks the x64 compiler, which isn't what I want)
-          # - platform: win_arm64
-          #   experimental: true
-
     runs-on: ${{ matrix.runner }}
-    # continue-on-error: ${{ matrix.experimental || false }}
     steps:
       - name: Check Out Source
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -164,6 +149,9 @@ jobs:
           create-symlink: true
           variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }} # Equivalent to (runner.os == 'Windows') ? 'sccache' : 'ccache'
           # Using sccache on Windows due to https://github.com/hendrikmuhs/ccache-action/issues/112
+          # Homebrew has no Intel macOS bottle for ccache,
+          # so `brew install ccache` would build it and its dependencies for hours
+          install: ${{ matrix.platform == 'macosx_x86_64' && 'binary' || 'detect' }}
           verbose: 2
           evict-old-files: job
 
@@ -172,11 +160,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/cibw-cache
           # This cache holds cibuildwheel's downloaded CPython interpreters,
-          # which depend only on the OS and the interpreter version -- not on
+          # which depend only on the OS, the CPU and the interpreter version -- not on
           # pyproject.toml -- so the key is kept stable across pyproject edits.
-          key: cibw-${{ runner.os }}-${{ matrix.python }}
+          key: cibw-${{ runner.os }}-${{ runner.arch }}-${{ matrix.python }}
           restore-keys: |
-            cibw-${{ runner.os }}-
+            cibw-${{ runner.os }}-${{ runner.arch }}-
 
       # Persist the repositories that CMake's FetchContent pulls in
       # (libretro-common and libretro-samples) so they aren't re-cloned on
@@ -200,15 +188,55 @@ jobs:
         shell: bash
         run: echo "WORKSPACE_FWD=${GITHUB_WORKSPACE//\\//}" >> "$GITHUB_ENV"
 
-      - name: Build wheels with cibuildwheel
-        uses: pypa/cibuildwheel@294735312765b09d24a2fbec22660ce817587d55 # v4.1.0
-        # continue-on-error: ${{ matrix.experimental || false }}
+      # The windows-11-arm runner's MinGW gcc only targets x64,
+      # so it would put x64 cores in the arm64 wheel (#26, #27).
+      # llvm-mingw targets arm64 and ships GL/glext.h for the GL cores.
+      - name: Install llvm-mingw
+        if: matrix.platform == 'win_arm64'
+        shell: pwsh
         env:
-          CC: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-gcc' || 'gcc' }}"
-          CXX: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-g++' || 'g++' }}"
-          # CIBW_ENABLE: ${{ matrix.experimental && 'cpython-prerelease' || '' }}
+          LLVM_MINGW_VERSION: "20261202"
+          LLVM_MINGW_SHA256: "cd0f47fbc4ce22b9b584fc57e0b9a0107fca4230c462c26302415834fa880d0a"
+        run: |
+          $name = "llvm-mingw-$env:LLVM_MINGW_VERSION-ucrt-aarch64"
+          $zip = "$env:RUNNER_TEMP\$name.zip"
+          curl.exe -fsSL --retry 3 -o $zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_VERSION/$name.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:LLVM_MINGW_SHA256) { throw "$name.zip has the wrong SHA-256" }
+          7z x $zip "-o$env:RUNNER_TEMP" -y > $null
+          "$env:RUNNER_TEMP\$name\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
+      # The runners have no GPU, so without Mesa's llvmpipe the OpenGL tests would skip.
+      # glcontext (via GLCONTEXT_WIN_LIBGL) and PyOpenGL (via PATH)
+      # must both load Mesa's opengl32.dll, not System32's.
+      # mesa-dist-win has no ARM64 build, so win_arm64 still skips them.
+      - name: Install Mesa
+        if: matrix.platform == 'win_amd64'
+        shell: pwsh
+        env:
+          MESA_VERSION: "26.3.1"
+          MESA_SHA256: "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1"
+        run: |
+          $name = "mesa3d-$env:MESA_VERSION-release-msvc"
+          $archive = "$env:RUNNER_TEMP\$name.7z"
+          $dir = "$env:RUNNER_TEMP\mesa"
+          curl.exe -fsSL --retry 3 -o $archive "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/$name.7z"
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:MESA_SHA256) { throw "$name.7z has the wrong SHA-256" }
+          7z e $archive "-o$dir" x64\opengl32.dll x64\libgallium_wgl.dll -y > $null
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "GLCONTEXT_WIN_LIBGL=$dir\opengl32.dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "GALLIUM_DRIVER=llvmpipe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Build wheels with cibuildwheel
+        uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
+        env:
+          CC: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-clang' || 'gcc' }}"
+          CXX: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-clang++' || 'g++' }}"
           CIBW_ARCHS: native
-          CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel
+          # glcontext has no cp315 wheels, so the tests build it from source (and need Xlib's headers).
+          # glcontext's Linux backend needs an X server,
+          # so the tests run on Xvfb with Mesa's llvmpipe instead of skipping the OpenGL tests.
+          CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel mesa-dri-drivers mesa-libGL xorg-x11-server-Xvfb xorg-x11-xauth
+          CIBW_TEST_COMMAND_LINUX: xvfb-run -a pytest {project}
           # FETCHCONTENT_BASE_DIR points CMake at the cached ``.fetchcontent``
           # directory so FetchContent reuses the already-cloned dependencies.
           # On Linux the build runs in the manylinux container, which sees the

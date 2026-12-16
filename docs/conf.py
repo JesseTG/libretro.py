@@ -72,7 +72,7 @@ autodoc_default_options = {
     "member-order": "bysource",
     "special-members": "__init__,__call__,__getitem__,__setitem__,__delitem__,__iter__,__enter__,__exit__,__deepcopy__,__copy__,__len__,__contains__,__del__",  # Don't document any __dunder__ methods except these
     "undoc-members": True,  # Generate documentation for members without docstrings
-    "inherited-members": "Protocol,int",  # Don't show inherited members from these classes
+    "inherited-members": "Protocol,int,bytes",  # Don't show inherited members from these classes
     "show-inheritance": True,  # Show the base class(es) of a class
     "members": True,
 }
@@ -93,6 +93,7 @@ extlinks_detect_hardcoded_links = True
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "moderngl": ("https://moderngl.readthedocs.io/en/stable", None),
+    "pillow": ("https://pillow.readthedocs.io/en/stable", None),
 }
 
 nitpick_ignore_regex = {

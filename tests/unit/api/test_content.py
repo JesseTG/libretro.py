@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Sequence
-from ctypes import addressof
+from ctypes import addressof, c_bool, c_char_p, c_uint, c_uint8, string_at
 
 import pytest
 
@@ -103,6 +103,21 @@ def test_retro_game_info_deepcopy_copies_strings() -> None:
     assert dup.size == info.size
 
 
+@pytest.mark.parametrize("info_type", [retro_game_info, retro_game_info_ext])
+def test_game_info_deepcopy_copies_data(
+    info_type: type[retro_game_info] | type[retro_game_info_ext],
+) -> None:
+    data = (c_uint8 * 4)(1, 2, 3, 4)
+    info = info_type(data=addressof(data), size=4)
+
+    dup = copy.deepcopy(info)
+    data[0] = 99
+
+    assert dup.size == 4
+    assert dup.data is not None
+    assert string_at(dup.data, 4) == bytes([1, 2, 3, 4])
+
+
 def test_retro_subsystem_memory_info_kwarg_init() -> None:
     mem = retro_subsystem_memory_info(extension=b"srm", type=0x100)
     assert mem.extension == b"srm"
@@ -129,6 +144,28 @@ def test_retro_subsystem_rom_info_kwarg_init() -> None:
     assert rom.valid_extensions == b"bin"
     assert rom.need_fullpath is True
     assert rom.required is True
+
+
+def test_retro_subsystem_rom_info_rejects_as_parameter() -> None:
+    """
+    ``ctypes`` reads ``_as_parameter_`` only for function arguments.
+
+    Each ignored line must stay a type error;
+    pyright warns about an ignore that suppresses nothing.
+    """
+
+    class Boxed[T]:
+        def __init__(self, value: T) -> None:
+            self._as_parameter_ = value
+
+    with pytest.raises(TypeError):
+        retro_subsystem_rom_info(desc=Boxed(c_char_p(b"a")))  # pyright: ignore[reportArgumentType]
+    with pytest.raises(TypeError):
+        retro_subsystem_rom_info(num_memory=Boxed(c_uint(1)))  # pyright: ignore[reportArgumentType]
+
+    # c_bool takes any object, so ctypes stores the box's truthiness
+    rom = retro_subsystem_rom_info(need_fullpath=Boxed(c_bool(False)))  # pyright: ignore[reportArgumentType]
+    assert rom.need_fullpath
 
 
 def test_retro_subsystem_rom_info_extensions_yields_each_ext() -> None:

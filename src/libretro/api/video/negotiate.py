@@ -11,6 +11,8 @@ from enum import IntEnum
 
 retro_hw_render_context_negotiation_interface_type = c_int
 RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN = 0
+RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12 = 1
+RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11 = 2
 RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_DUMMY = 0x7FFFFFFF
 
 
@@ -23,6 +25,12 @@ class ContextNegotiationInterfaceType(IntEnum):
     """
 
     VULKAN = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN
+
+    D3D12 = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D12
+    """A Direct3D 12 negotiation interface, defined in ``libretro_d3d12.h``."""
+
+    D3D11 = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_D3D11
+    """A Direct3D 11 negotiation interface, defined in ``libretro_d3d11.h``."""
 
 
 @dataclass(init=False, slots=True)

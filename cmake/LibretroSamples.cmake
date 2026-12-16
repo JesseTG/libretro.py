@@ -124,11 +124,32 @@ add_sample_core(
 # development headers aren't installed at all.
 find_package(OpenGL COMPONENTS OpenGL)
 
-include(CheckIncludeFile)
-set(CMAKE_REQUIRED_QUIET TRUE)
-check_include_file("GL/glext.h" LIBRETRO_PY_HAVE_GL_GLEXT_H)
+if(OpenGL_FOUND AND NOT APPLE)
+    # Probe the headers that glsym/rglgen_headers.h includes, in its order;
+    # GL/glext.h alone doesn't compile without GL/gl.h before it.
+    # Apple's OpenGL framework always ships its own glext.h.
+    set(_gl_headers GL/gl.h GL/glext.h)
+    if(WIN32)
+        list(PREPEND _gl_headers windows.h)
+    endif()
 
-if(OpenGL_FOUND)
+    include(CheckIncludeFiles)
+    include(CMakePushCheckState)
+    cmake_push_check_state(RESET)
+    set(CMAKE_REQUIRED_QUIET TRUE)
+    set(CMAKE_REQUIRED_INCLUDES ${OPENGL_INCLUDE_DIR})
+    # Not LIBRETRO_PY_HAVE_GL_GLEXT_H: older build trees cached a broken probe's result there
+    check_include_files("${_gl_headers}" LIBRETRO_PY_HAVE_GL_HEADERS LANGUAGE C)
+    cmake_pop_check_state()
+endif()
+
+if(NOT OpenGL_FOUND)
+    message(STATUS "libretro.py: OpenGL not found; skipping GL sample cores.")
+elseif(NOT APPLE AND NOT LIBRETRO_PY_HAVE_GL_HEADERS)
+    message(STATUS
+        "libretro.py: GL/glext.h not available on this toolchain; "
+        "skipping GL sample cores.")
+else()
     set(_gl_root "${_lrs_src}/video/opengl")
 
     # Each fixed-function / shader sample has its own ``glsym/`` directory
@@ -160,12 +181,4 @@ if(OpenGL_FOUND)
         COMPILE_DEFINITIONS ${_lrs_common_defs} HAVE_OPENGL CORE
         LIBS OpenGL::GL
     )
-else()
-    if(NOT OpenGL_FOUND)
-        message(STATUS "libretro.py: OpenGL not found; skipping GL sample cores.")
-    elseif(NOT LIBRETRO_PY_HAVE_GL_GLEXT_H)
-        message(STATUS
-            "libretro.py: GL/glext.h not available on this toolchain; "
-            "skipping GL sample cores.")
-    endif()
 endif()
