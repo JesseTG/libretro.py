@@ -58,6 +58,7 @@ test = [
     "numpy == 2.5.5",
     "hypothesis == 6.152.9",
     "pytest_assert_type == 0.1.5",
+    "pytest-github-actions-annotate-failures == 0.4.3",
 ]
 dev = [
     { include-group = "docs" },
