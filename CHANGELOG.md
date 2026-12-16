@@ -54,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Pillow images, raw XRGB8888 buffers or planar frames.
   It needs the new `pillow` extra.
 - Added the `camera_test` sample core.
+- Added Python 3.15 and its free-threaded build to the CI pipeline.
+  _All future pull requests must pass type-checking and tests on 3.15._
 
 ### Changed
 

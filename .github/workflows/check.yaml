@@ -41,7 +41,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.12", "3.13", "3.14"]
+        python-version: ["3.12", "3.13", "3.14", "3.15"]
         # NOTE: If we ever add Direct3D-backed video drivers,
         # we may want to do type-checking on Windows as well
         # (to handle both Direct3D APIs and their absence).
@@ -112,9 +112,8 @@ jobs:
           - "cp313"
           - "cp314"
           - "cp314t"
-          # TODO: Enable these once Python 3.15 is finalized
-          # - "cp315"
-          # - "cp315t"
+          - "cp315"
+          - "cp315t"
         platform:
           - win_amd64
           # TODO: Produce win_arm64 builds
@@ -140,12 +139,6 @@ jobs:
             runner: ubuntu-24.04-arm
 
           # Allow these jobs to fail, since they're not fully supported yet
-          # (Python 3.15 is in beta as of now)
-          # TODO: Enable these once Python 3.15 is finalized
-          # - python: cp315
-          #   experimental: true
-          # - python: cp315t
-          #   experimental: true
           # Haven't figured out how to install GCC for ARM on the windows-11-arm runner
           # (The current CMake args for Windows picks the x64 compiler, which isn't what I want)
           # - platform: win_arm64
@@ -201,14 +194,14 @@ jobs:
         run: echo "WORKSPACE_FWD=${GITHUB_WORKSPACE//\\//}" >> "$GITHUB_ENV"
 
       - name: Build wheels with cibuildwheel
-        uses: pypa/cibuildwheel@294735312765b09d24a2fbec22660ce817587d55 # v4.1.0
+        uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         # continue-on-error: ${{ matrix.experimental || false }}
         env:
           CC: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-gcc' || 'gcc' }}"
           CXX: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-g++' || 'g++' }}"
-          # CIBW_ENABLE: ${{ matrix.experimental && 'cpython-prerelease' || '' }}
           CIBW_ARCHS: native
-          CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel
+          # glcontext has no cp315 wheels, so the tests build it from source (and need Xlib's headers)
+          CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel
           # FETCHCONTENT_BASE_DIR points CMake at the cached ``.fetchcontent``
           # directory so FetchContent reuses the already-cloned dependencies.
           # On Linux the build runs in the manylinux container, which sees the

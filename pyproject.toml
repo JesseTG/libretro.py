@@ -54,8 +54,8 @@ test = [
     "pytest == 9.0.3",
     "pytest-xdist == 3.8.0",
     "pytest-isolated == 0.4.4",
-    "Pillow == 12.2.0",
-    "numpy == 2.4.6",
+    "Pillow == 13.0.0",
+    "numpy == 2.5.5",
     "hypothesis == 6.152.9",
     "pytest_assert_type == 0.1.5",
 ]
