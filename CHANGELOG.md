@@ -56,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added the `camera_test` sample core.
 - Added Python 3.15 and its free-threaded build to the CI pipeline.
   _All future pull requests must pass type-checking and tests on 3.15._
+- Added Windows ARM64 wheels.
+  ([#26](https://github.com/JesseTG/libretro.py/issues/26), [#27](https://github.com/JesseTG/libretro.py/issues/27))
+  Thanks to [@henryiii](https://github.com/henryiii) for reporting these!
 
 ### Changed
 

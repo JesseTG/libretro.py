@@ -116,8 +116,7 @@ jobs:
           - "cp315t"
         platform:
           - win_amd64
-          # TODO: Produce win_arm64 builds
-          # - win_arm64
+          - win_arm64
           - macosx_x86_64
           - macosx_arm64
           - manylinux_x86_64
@@ -127,8 +126,8 @@ jobs:
           # (GHA will add a "runner" field to the jobs with the given "platform" field)
           - platform: win_amd64
             runner: windows-latest
-          # - platform: win_arm64
-          #   runner: windows-11-arm
+          - platform: win_arm64
+            runner: windows-11-arm
           - platform: macosx_x86_64
             runner: macos-26-intel
           - platform: macosx_arm64
@@ -138,14 +137,7 @@ jobs:
           - platform: manylinux_aarch64
             runner: ubuntu-24.04-arm
 
-          # Allow these jobs to fail, since they're not fully supported yet
-          # Haven't figured out how to install GCC for ARM on the windows-11-arm runner
-          # (The current CMake args for Windows picks the x64 compiler, which isn't what I want)
-          # - platform: win_arm64
-          #   experimental: true
-
     runs-on: ${{ matrix.runner }}
-    # continue-on-error: ${{ matrix.experimental || false }}
     steps:
       - name: Check Out Source
         uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
@@ -165,11 +157,11 @@ jobs:
         with:
           path: ${{ runner.temp }}/cibw-cache
           # This cache holds cibuildwheel's downloaded CPython interpreters,
-          # which depend only on the OS and the interpreter version -- not on
+          # which depend only on the OS, the CPU and the interpreter version -- not on
           # pyproject.toml -- so the key is kept stable across pyproject edits.
-          key: cibw-${{ runner.os }}-${{ matrix.python }}
+          key: cibw-${{ runner.os }}-${{ runner.arch }}-${{ matrix.python }}
           restore-keys: |
-            cibw-${{ runner.os }}-
+            cibw-${{ runner.os }}-${{ runner.arch }}-
 
       # Persist the repositories that CMake's FetchContent pulls in
       # (libretro-common and libretro-samples) so they aren't re-cloned on
@@ -193,12 +185,28 @@ jobs:
         shell: bash
         run: echo "WORKSPACE_FWD=${GITHUB_WORKSPACE//\\//}" >> "$GITHUB_ENV"
 
+      # The windows-11-arm runner's MinGW gcc only targets x64,
+      # so it would put x64 cores in the arm64 wheel (#26, #27).
+      # llvm-mingw targets arm64 and ships GL/glext.h for the GL cores.
+      - name: Install llvm-mingw
+        if: matrix.platform == 'win_arm64'
+        shell: pwsh
+        env:
+          LLVM_MINGW_VERSION: "20261202"
+          LLVM_MINGW_SHA256: "cd0f47fbc4ce22b9b584fc57e0b9a0107fca4230c462c26302415834fa880d0a"
+        run: |
+          $name = "llvm-mingw-$env:LLVM_MINGW_VERSION-ucrt-aarch64"
+          $zip = "$env:RUNNER_TEMP\$name.zip"
+          curl.exe -fsSL --retry 3 -o $zip "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_VERSION/$name.zip"
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $env:LLVM_MINGW_SHA256) { throw "$name.zip has the wrong SHA-256" }
+          7z x $zip "-o$env:RUNNER_TEMP" -y > $null
+          "$env:RUNNER_TEMP\$name\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+
       - name: Build wheels with cibuildwheel
         uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
-        # continue-on-error: ${{ matrix.experimental || false }}
         env:
-          CC: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-gcc' || 'gcc' }}"
-          CXX: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-g++' || 'g++' }}"
+          CC: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-clang' || 'gcc' }}"
+          CXX: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-clang++' || 'g++' }}"
           CIBW_ARCHS: native
           # glcontext has no cp315 wheels, so the tests build it from source (and need Xlib's headers)
           CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel
