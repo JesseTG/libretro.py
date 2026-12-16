@@ -140,6 +140,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   type-checking objects with `_as_parameter_`.
   `ctypes` only reads `_as_parameter_` for function arguments;
   elsewhere it raises `TypeError`, or for `c_bool` stores the object's truthiness.
+- Fixed `EnvironmentCall.GET_PERF_INTERFACE` raising `TypeError`
+  with any performance driver.
+- Fixed a location driver's `initialized` and `deinitialized` callbacks changing
+  when the core reused the memory of the `retro_location_callback` it registered.
 
 ## [0.12.0] - 2026-09-22
 
