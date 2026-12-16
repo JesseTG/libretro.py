@@ -6,6 +6,7 @@ and available hardware resources.
 
 from collections.abc import Callable, Mapping, Set
 from copy import deepcopy
+from importlib.util import find_spec
 from types import MappingProxyType
 from typing import final, override
 
@@ -26,17 +27,21 @@ from .software import ArrayVideoDriver
 
 DriverMap = Mapping[HardwareContext, Callable[[], VideoDriver]]
 
+
+def _new_moderngl_video_driver() -> VideoDriver:
+    # Imported here so that moderngl and PyOpenGL load only when a core asks for OpenGL
+    from .opengl.moderngl import ModernGlVideoDriver
+
+    return ModernGlVideoDriver()
+
+
 _default_driver_map: dict[HardwareContext, Callable[[], VideoDriver]] = {
     HardwareContext.NONE: ArrayVideoDriver
 }
 
-try:
-    from libretro.drivers.video.opengl import ModernGlVideoDriver
-
-    _default_driver_map[HardwareContext.OPENGL_CORE] = ModernGlVideoDriver
-    _default_driver_map[HardwareContext.OPENGL] = ModernGlVideoDriver
-except ImportError:
-    ModernGlVideoDriver = None
+if find_spec("moderngl") and find_spec("OpenGL"):  # Finds them without importing them
+    _default_driver_map[HardwareContext.OPENGL_CORE] = _new_moderngl_video_driver
+    _default_driver_map[HardwareContext.OPENGL] = _new_moderngl_video_driver
 
 DEFAULT_DRIVER_MAP: DriverMap = MappingProxyType(_default_driver_map)
 """
@@ -48,7 +53,10 @@ They are as follows:
     Always available and mapped to :class:`.ArrayVideoDriver`.
 
 :attr:`~.HardwareContext.OPENGL_CORE`, :attr:`~.HardwareContext.OPENGL`
-    Mapped to :class:`.ModernGlVideoDriver` if :py:mod:`moderngl` is installed, absent if not.
+    Mapped to a function that returns a new :class:`.ModernGlVideoDriver`
+    if :py:mod:`moderngl` and PyOpenGL are installed, absent if not.
+    The function imports them on its first call,
+    so cores that don't use OpenGL never load them.
 
 :class:`.VideoDriver` s for other graphics APIs have not yet been implemented.
 """

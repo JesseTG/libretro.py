@@ -79,6 +79,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and calls the core's `initialized` and `deinitialized` camera callbacks.
   If the core leaves its camera on, `Session` stops it and issues a warning.
 - The sample cores now build against libretro-common `ae22debd42`.
+- `import libretro` no longer imports `moderngl`, PyOpenGL or `moderngl_window`,
+  which roughly halves its import time.
+  `ModernGlVideoDriver` imports them on first access,
+  and `DEFAULT_DRIVER_MAP` now maps OpenGL contexts to a function
+  that imports them and returns a new `ModernGlVideoDriver`.
 
 ### Removed
 
