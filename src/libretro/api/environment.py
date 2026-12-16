@@ -121,6 +121,8 @@ RETRO_ENVIRONMENT_GET_HW_SHARED_CONTEXT_INTERFACE = 104 | RETRO_ENVIRONMENT_EXPE
 RETRO_ENVIRONMENT_SET_SAVESTATE_LIFETIME = 105 | RETRO_ENVIRONMENT_EXPERIMENTAL
 RETRO_ENVIRONMENT_GET_EXECUTION_PHASE = 106 | RETRO_ENVIRONMENT_EXPERIMENTAL
 RETRO_ENVIRONMENT_GET_CALENDAR_TIME_INTERFACE = 107 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER = 108 | RETRO_ENVIRONMENT_EXPERIMENTAL
+RETRO_ENVIRONMENT_GET_LINK_INTERFACE = 109 | RETRO_ENVIRONMENT_EXPERIMENTAL
 
 RETRO_API_VERSION = 1
 
@@ -639,6 +641,20 @@ class EnvironmentCall(IntEnum):
     Get functions that read calendar time and the time zone.
 
     .. seealso:: :class:`.retro_calendar_time_interface`
+    """
+
+    GET_VIDEO_SCREEN_BUFFER = RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER
+    """
+    Borrow a buffer from the frontend for an image screen's pixels.
+
+    .. seealso:: :class:`.retro_video_screen_buffer`
+    """
+
+    GET_LINK_INTERFACE = RETRO_ENVIRONMENT_GET_LINK_INTERFACE
+    """
+    Get functions that exchange messages with other emulated consoles.
+
+    .. seealso:: :class:`.retro_link_interface`
     """
 
 

@@ -219,3 +219,7 @@ and the driver interfaces that handle them.
       - Not supported
     * - :attr:`~.EnvironmentCall.GET_CALENDAR_TIME_INTERFACE`
       - Not supported
+    * - :attr:`~.EnvironmentCall.GET_VIDEO_SCREEN_BUFFER`
+      - Not supported
+    * - :attr:`~.EnvironmentCall.GET_LINK_INTERFACE`
+      - Not supported

@@ -355,6 +355,11 @@ class retro_hw_render_upscaler_interface(Structure, NullPointerToNoneMixin):
     Then ask once after ``context_reset``;
     the interface is valid until ``context_destroy``.
 
+    Views (:attr:`.EnvironmentCall.SET_VIDEO_VIEWS`)
+    stay in the coordinates of the frame the core hands over, at its render size.
+    The frontend scales them to the upscaler's output.
+    Image screens (:class:`.retro_video_screen_image`) skip the upscaler.
+
     .. seealso:: :attr:`.EnvironmentCall.GET_HW_RENDER_UPSCALER_INTERFACE`
     """
 

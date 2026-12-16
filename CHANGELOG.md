@@ -15,10 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - Added bindings for everything `libretro.h` gained
-  up to RetroArch commit `fa5266d01e` (2026-12-09).
-- Added `EnvironmentCall`s 94 to 107
-  (`GET_AUDIO_SAMPLE_BATCH_MULTI` through `GET_CALENDAR_TIME_INTERFACE`)
+  up to RetroArch commit `0260cee82e` (2026-12-15).
+- Added `EnvironmentCall`s 94 to 109
+  (`GET_AUDIO_SAMPLE_BATCH_MULTI` through `GET_LINK_INTERFACE`)
   and `SET_SERIALIZATION_QUIRKS_2`.
+- Added `libretro.api.link` for link cables, infrared and radio between consoles.
 - Added `libretro.api.decode` for video decoding.
 - Added `libretro.api.calendar` for the calendar time interface.
   `retro_calendar_zone` is a `datetime.tzinfo`,
@@ -26,8 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `libretro.api.video.upscaler` for hardware upscalers.
 - Added `libretro.api.video.vr` and `libretro.api.input.vr`
   for VR frame state, head poses, controller poses and hand tracking.
-- Added `libretro.api.video.views` for per-view rendering.
-  `retro_video_views` is a `Sequence` of `retro_video_view`.
+- Added `libretro.api.video.views` for per-view rendering,
+  and for naming, arranging and layering a core's screens.
 - Added `retro_audio_sample_multi_callback`, `AudioLayout` and `AudioSpeaker`
   for multichannel audio.
 - Added `retro_savestate_lifetime`, `ExecutionPhase`

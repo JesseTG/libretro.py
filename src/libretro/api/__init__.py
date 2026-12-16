@@ -211,6 +211,7 @@ from .input.mouse import *
 from .input.pointer import *
 from .input.vr import *
 from .led import *
+from .link import *
 from .location import *
 from .log import *
 from .memory import *

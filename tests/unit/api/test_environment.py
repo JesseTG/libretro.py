@@ -37,6 +37,8 @@ def test_environment_call_ids_match_header(call: EnvironmentCall, value: int) ->
         (EnvironmentCall.SET_SAVESTATE_LIFETIME, 105),
         (EnvironmentCall.GET_EXECUTION_PHASE, 106),
         (EnvironmentCall.GET_CALENDAR_TIME_INTERFACE, 107),
+        (EnvironmentCall.GET_VIDEO_SCREEN_BUFFER, 108),
+        (EnvironmentCall.GET_LINK_INTERFACE, 109),
     ],
 )
 def test_new_environment_calls_are_experimental(call: EnvironmentCall, number: int) -> None:
