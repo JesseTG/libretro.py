@@ -93,6 +93,7 @@ extlinks_detect_hardcoded_links = True
 intersphinx_mapping = {
     "python": ("https://docs.python.org/3", None),
     "moderngl": ("https://moderngl.readthedocs.io/en/stable", None),
+    "pillow": ("https://pillow.readthedocs.io/en/stable", None),
 }
 
 nitpick_ignore_regex = {

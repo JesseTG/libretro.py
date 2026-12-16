@@ -38,11 +38,12 @@ function(add_custom_core)
     )
 endfunction()
 
-# --- Driver-specific cores (14) -----------------------------------------
+# --- Driver-specific cores (15) -----------------------------------------
 
 add_custom_core(NAME led_test)
 add_custom_core(NAME rumble_test)
 add_custom_core(NAME sensor_test)
+add_custom_core(NAME camera_test)
 add_custom_core(NAME microphone_test)
 add_custom_core(NAME power_test)
 add_custom_core(NAME perf_test)

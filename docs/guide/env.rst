@@ -66,7 +66,7 @@ and the driver interfaces that handle them.
     * - :attr:`~.EnvironmentCall.GET_SENSOR_INTERFACE`
       - :class:`.SensorDriver`
     * - :attr:`~.EnvironmentCall.GET_CAMERA_INTERFACE`
-      - Not supported
+      - :class:`.CameraDriver`
     * - :attr:`~.EnvironmentCall.GET_LOG_INTERFACE`
       - :class:`.LogDriver`
     * - :attr:`~.EnvironmentCall.GET_PERF_INTERFACE`

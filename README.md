@@ -67,6 +67,9 @@ add one or more of the following extras to the `install` command:
   but with support for opening an actual window.
   Can help simplify some debugging tasks,
   e.g. RenderDoc usage.
+- **`pillow`:** Support for the built-in camera driver,
+  which shows a core [Pillow][pillow] images.
+  Required if testing a core's camera support.
 
 For example, if you want to submit an improvement to the OpenGL video driver,
 you would install libretro.py like so:
@@ -90,3 +93,4 @@ you may need to install the `libopengl0` package.
 
 [just]: https://just.systems
 [libretro]: https://www.libretro.com
+[pillow]: https://pillow.readthedocs.io

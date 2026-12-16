@@ -46,6 +46,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `HardwareRenderInterfaceType.RSX`, `HardwareRenderInterfaceType.DEKO3D`,
   `ContextNegotiationInterfaceType.D3D11` and `ContextNegotiationInterfaceType.D3D12`.
 - Added `InputDevice.TOUCHPAD` and `InputDeviceFlag.TOUCHPAD`.
+- Added `RawFramebufferCameraDriver`, `OpenGlCameraDriver` and `PlanarCameraDriver`,
+  one protocol for each way a camera driver can deliver frames.
+- Added `CameraDriver.started`.
+- Added `PillowCameraDriver`,
+  which shows a core an iterable of `PillowCameraFrame`s:
+  Pillow images, raw XRGB8888 buffers or planar frames.
+  It needs the new `pillow` extra.
+- Added the `camera_test` sample core.
 
 ### Changed
 
@@ -58,6 +66,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `retro_hdr_metadata.expand_gamut` and `retro_hdr_metadata.output_mode`.
 - `retro_vfs_interface` and `retro_camera_callback` have new trailing fields,
   so their sizes changed.
+- Moved `CameraDriver.frame_raw_framebuffer` to `RawFramebufferCameraDriver`
+  and `CameraDriver.frame_opengl_texture` to `OpenGlCameraDriver`.
+- `CompositeEnvironmentDriver` now gives a camera driver
+  only the frame callbacks that the core asked for in `retro_camera_callback.caps`.
+- `Session` now polls the camera before each frame while the core has it on,
+  and calls the core's `initialized` and `deinitialized` camera callbacks.
+  If the core leaves its camera on, `Session` stops it and issues a warning.
+- The sample cores now build against libretro-common `ae22debd42`.
 
 ### Removed
 
@@ -72,6 +88,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Fixed `EnvironmentCall.SET_NETPACKET_INTERFACE` being 76 instead of 78.
+- Fixed `EnvironmentCall.GET_CAMERA_INTERFACE` raising `TypeError`
+  with any camera driver.
+- Fixed camera callbacks changing
+  when the core reused the memory of the `retro_camera_callback` it registered.
+- Fixed `CameraDriver.caps` never being set.
 - Fixed `CompositeEnvironmentDriver.video_refresh` raising `TypeError`
   when a core duped a frame by passing `NULL` to `retro_video_refresh_t`.
   `ctypes` reports a NULL `c_void_p`'s `value` as `None` rather than `0`,
