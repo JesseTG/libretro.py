@@ -88,6 +88,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `copy.deepcopy` raising `TypeError`
   for a `retro_game_info`, `retro_game_info_ext` or `retro_framebuffer`
   whose `data` isn't `NULL`.
+- Fixed `EnvironmentCall.GET_PERF_INTERFACE` raising `TypeError`
+  with any performance driver.
+- Fixed a location driver's `initialized` and `deinitialized` callbacks changing
+  when the core reused the memory of the `retro_location_callback` it registered.
 
 ## [0.12.0] - 2026-09-22
 
