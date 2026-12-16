@@ -119,6 +119,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so they failed the CMake build and the wheel fell back to having no cores;
   MSVC builds now skip just the OpenGL cores.
   ([#26](https://github.com/JesseTG/libretro.py/issues/26))
+- Fixed `libretro.samples` not finding any sample core on macOS.
+  The macOS wheels named them `*_libretro.so`
+  instead of the `*_libretro.dylib` that libretro frontends expect.
 - Fixed `TypedArray` typing elements as `ctypes` objects
   when they're Python values at runtime;
   `arr[0]` on a `TypedArray[c_uint32]` is now an `int`, not a `c_uint32`.

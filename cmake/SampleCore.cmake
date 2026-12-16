@@ -54,6 +54,11 @@ function(add_sample_core)
         OUTPUT_NAME "${SC_NAME}_libretro"
     )
 
+    if(APPLE)
+        # CMake names macOS modules *.so, but frontends (libretro.samples included) look for *.dylib
+        set_target_properties(${SC_NAME} PROPERTIES SUFFIX ".dylib")
+    endif()
+
     if(WIN32)
         # libretro.h declares the public entry points with __declspec(dllexport),
         # so explicit per-symbol exports already cover the API. Setting this
