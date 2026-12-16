@@ -68,7 +68,8 @@ dev = [
 cli = ['typer == 0.25.1']
 opengl = ['moderngl[headless] >= 5.12', 'PyOpenGL == 3.1.*']
 opengl-window = ['moderngl-window == 3.*', "libretro.py[opengl]"]
-all = ["libretro.py[cli,opengl,opengl-window]"]
+pillow = ['Pillow >= 10.1']
+all = ["libretro.py[cli,opengl,opengl-window,pillow]"]
 
 [project.urls]
 Homepage = "https://github.com/JesseTG/libretro.py"

@@ -1,5 +1,5 @@
 """
-:class:`~typing.Protocol` definition for emulated camera input drivers.
+:class:`~typing.Protocol` definitions for emulated camera input drivers.
 
 .. seealso::
 
@@ -13,6 +13,7 @@ from typing import Protocol, runtime_checkable
 from libretro.api.camera import (
     CameraCapabilityFlags,
     retro_camera_frame_opengl_texture_t,
+    retro_camera_frame_planar_t,
     retro_camera_frame_raw_framebuffer_t,
     retro_camera_lifetime_status_t,
 )
@@ -22,6 +23,10 @@ from libretro.api.camera import (
 class CameraDriver(Protocol):
     """
     Protocol for drivers that supply emulated camera input frames.
+
+    A driver delivers frames through the callbacks of the other protocols it implements:
+    :class:`RawFramebufferCameraDriver`, :class:`OpenGlCameraDriver`,
+    or :class:`PlanarCameraDriver`.
 
     .. seealso::
 
@@ -53,6 +58,18 @@ class CameraDriver(Protocol):
         """See :attr:`caps`."""
         ...
 
+    @property
+    @abstractmethod
+    def started(self) -> bool:
+        """
+        Whether the camera is on.
+
+        :obj:`True` after :meth:`start` succeeds,
+        :obj:`False` before then and after :meth:`stop`.
+        :class:`.Session` polls the camera only while this is :obj:`True`.
+        """
+        ...
+
     @abstractmethod
     def start(self) -> bool:
         """
@@ -77,6 +94,8 @@ class CameraDriver(Protocol):
 
         Called by the core through the :attr:`.retro_camera_callback.stop`
         function pointer when it no longer needs camera input.
+        :class:`.Session` also calls it if the core leaves the camera on
+        after ``retro_deinit``.
 
         .. seealso::
 
@@ -90,9 +109,8 @@ class CameraDriver(Protocol):
         """
         Advance the camera by one frame, delivering any newly available frame to the core.
 
-        Called once per frame by the session before :meth:`.Core.run`,
-        so that any pending frame is dispatched
-        through :attr:`frame_raw_framebuffer` or :attr:`frame_opengl_texture`.
+        Called once per frame by :meth:`.Session.run` before :meth:`.Core.run`,
+        only while :attr:`started` is :obj:`True`.
         """
         ...
 
@@ -136,64 +154,14 @@ class CameraDriver(Protocol):
 
     @property
     @abstractmethod
-    def frame_raw_framebuffer(self) -> retro_camera_frame_raw_framebuffer_t | None:
-        """
-        Callback the driver invokes to deliver a frame backed by a raw framebuffer.
-
-        Registered by the core through
-        :attr:`.retro_camera_callback.frame_raw_framebuffer`;
-        :obj:`None` if the core has not registered one.
-
-        :param value: The callback to invoke for raw framebuffer frames,
-            or :obj:`None` to clear it.
-
-        .. seealso::
-
-            :data:`~libretro.api.camera.retro_camera_frame_raw_framebuffer_t`
-                The C function pointer type that this attribute holds.
-        """
-        ...
-
-    @frame_raw_framebuffer.setter
-    @abstractmethod
-    def frame_raw_framebuffer(self, value: retro_camera_frame_raw_framebuffer_t | None) -> None:
-        """See :attr:`frame_raw_framebuffer`."""
-        ...
-
-    @property
-    @abstractmethod
-    def frame_opengl_texture(self) -> retro_camera_frame_opengl_texture_t | None:
-        """
-        Callback the driver invokes to deliver a frame backed by an OpenGL texture.
-
-        Registered by the core through
-        :attr:`.retro_camera_callback.frame_opengl_texture`;
-        :obj:`None` if the core has not registered one.
-
-        :param value: The callback to invoke for OpenGL texture frames,
-            or :obj:`None` to clear it.
-
-        .. seealso::
-
-            :data:`~libretro.api.camera.retro_camera_frame_opengl_texture_t`
-                The C function pointer type that this attribute holds.
-        """
-        ...
-
-    @frame_opengl_texture.setter
-    @abstractmethod
-    def frame_opengl_texture(self, value: retro_camera_frame_opengl_texture_t | None) -> None:
-        """See :attr:`frame_opengl_texture`."""
-        ...
-
-    @property
-    @abstractmethod
     def initialized(self) -> retro_camera_lifetime_status_t | None:
         """
-        Callback the driver invokes after it finishes initializing.
+        The core's callback for when the camera driver is ready.
 
         Registered by the core through :attr:`.retro_camera_callback.initialized`;
         :obj:`None` if the core has not registered one.
+        :class:`.Session` calls it after loading content,
+        before the first :meth:`.Core.run`.
 
         :param value: The callback to invoke after initialization,
             or :obj:`None` to clear it.
@@ -215,10 +183,12 @@ class CameraDriver(Protocol):
     @abstractmethod
     def deinitialized(self) -> retro_camera_lifetime_status_t | None:
         """
-        Callback the driver invokes immediately before it deinitializes.
+        The core's callback for when the camera driver is about to shut down.
 
         Registered by the core through :attr:`.retro_camera_callback.deinitialized`;
         :obj:`None` if the core has not registered one.
+        :class:`.Session` calls it after ``retro_unload_game``
+        and before ``retro_deinit``.
 
         :param value: The callback to invoke before deinitialization,
             or :obj:`None` to clear it.
@@ -237,4 +207,125 @@ class CameraDriver(Protocol):
         ...
 
 
-__all__ = ["CameraDriver"]
+@runtime_checkable
+class RawFramebufferCameraDriver(CameraDriver, Protocol):
+    """
+    Protocol for camera drivers that deliver frames as XRGB8888 pixels in memory.
+
+    .. seealso::
+
+        :mod:`libretro.api.camera`
+            The matching :mod:`ctypes` types and callback definitions.
+    """
+
+    @property
+    @abstractmethod
+    def frame_raw_framebuffer(self) -> retro_camera_frame_raw_framebuffer_t | None:
+        """
+        The core's callback for frames backed by a raw framebuffer.
+
+        Registered by the core through
+        :attr:`.retro_camera_callback.frame_raw_framebuffer`;
+        :obj:`None` if the core has not registered one
+        or didn't ask for :attr:`~.CameraCapabilityFlags.RAW_FRAMEBUFFER` frames.
+
+        :param value: The callback to invoke for raw framebuffer frames,
+            or :obj:`None` to clear it.
+
+        .. seealso::
+
+            :data:`~libretro.api.camera.retro_camera_frame_raw_framebuffer_t`
+                The C function pointer type that this attribute holds.
+        """
+        ...
+
+    @frame_raw_framebuffer.setter
+    @abstractmethod
+    def frame_raw_framebuffer(self, value: retro_camera_frame_raw_framebuffer_t | None) -> None:
+        """See :attr:`frame_raw_framebuffer`."""
+        ...
+
+
+@runtime_checkable
+class OpenGlCameraDriver(CameraDriver, Protocol):
+    """
+    Protocol for camera drivers that deliver frames as OpenGL textures.
+
+    .. seealso::
+
+        :mod:`libretro.api.camera`
+            The matching :mod:`ctypes` types and callback definitions.
+    """
+
+    @property
+    @abstractmethod
+    def frame_opengl_texture(self) -> retro_camera_frame_opengl_texture_t | None:
+        """
+        The core's callback for frames backed by an OpenGL texture.
+
+        Registered by the core through
+        :attr:`.retro_camera_callback.frame_opengl_texture`;
+        :obj:`None` if the core has not registered one
+        or didn't ask for :attr:`~.CameraCapabilityFlags.OPENGL_TEXTURE` frames.
+
+        :param value: The callback to invoke for OpenGL texture frames,
+            or :obj:`None` to clear it.
+
+        .. seealso::
+
+            :data:`~libretro.api.camera.retro_camera_frame_opengl_texture_t`
+                The C function pointer type that this attribute holds.
+        """
+        ...
+
+    @frame_opengl_texture.setter
+    @abstractmethod
+    def frame_opengl_texture(self, value: retro_camera_frame_opengl_texture_t | None) -> None:
+        """See :attr:`frame_opengl_texture`."""
+        ...
+
+
+@runtime_checkable
+class PlanarCameraDriver(CameraDriver, Protocol):
+    """
+    Protocol for camera drivers that deliver frames as planar 4:2:0 YCbCr.
+
+    .. seealso::
+
+        :mod:`libretro.api.camera`
+            The matching :mod:`ctypes` types and callback definitions.
+    """
+
+    @property
+    @abstractmethod
+    def frame_planar(self) -> retro_camera_frame_planar_t | None:
+        """
+        The core's callback for planar YCbCr frames.
+
+        Registered by the core through :attr:`.retro_camera_callback.frame_planar`;
+        :obj:`None` if the core has not registered one
+        or didn't ask for :attr:`~.CameraCapabilityFlags.PLANAR` frames.
+
+        :param value: The callback to invoke for planar frames,
+            or :obj:`None` to clear it.
+
+        .. seealso::
+
+            :data:`~libretro.api.camera.retro_camera_frame_planar_t`
+                The C function pointer type that this attribute holds.
+        """
+        ...
+
+    @frame_planar.setter
+    @abstractmethod
+    def frame_planar(self, value: retro_camera_frame_planar_t | None) -> None:
+        """See :attr:`frame_planar`."""
+        ...
+
+
+__all__ = [
+    "CameraDriver",
+    "RawFramebufferCameraDriver",
+    "OpenGlCameraDriver",
+    "PlanarCameraDriver",
+]

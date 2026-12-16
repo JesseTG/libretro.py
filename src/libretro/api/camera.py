@@ -350,7 +350,7 @@ class retro_camera_callback(Structure, NullPointerToNoneMixin):
     Called by the :class:`.CameraDriver` when it produces a frame backed by a raw framebuffer.
     Set by the :class:`.Core`.
 
-    .. seealso:: :attr:`.CameraDriver.frame_raw_framebuffer`
+    .. seealso:: :attr:`.RawFramebufferCameraDriver.frame_raw_framebuffer`
     """
 
     frame_opengl_texture: retro_camera_frame_opengl_texture_t | None
@@ -358,19 +358,21 @@ class retro_camera_callback(Structure, NullPointerToNoneMixin):
     Called by the :class:`.CameraDriver` when it produces a frame backed by an OpenGL texture.
     Set by the :class:`.Core`.
 
-    .. seealso:: :attr:`.CameraDriver.frame_opengl_texture`
+    .. seealso:: :attr:`.OpenGlCameraDriver.frame_opengl_texture`
     """
 
     initialized: retro_camera_lifetime_status_t | None
     """
-    Called by the :class:`.CameraDriver` after it's initialized. Set by the :class:`.Core`. Optional.
+    Called by the :term:`frontend` after the camera driver is initialized.
+    Set by the :class:`.Core`. Optional.
 
     .. seealso:: :attr:`.CameraDriver.initialized`
     """
 
     deinitialized: retro_camera_lifetime_status_t | None
     """
-    Called by the :class:`.CameraDriver` before it's deinitialized. Set by the :class:`.Core`. Optional.
+    Called by the :term:`frontend` before the camera driver is deinitialized.
+    Set by the :class:`.Core`. Optional.
 
     .. seealso:: :attr:`.CameraDriver.deinitialized`
     """
@@ -382,6 +384,8 @@ class retro_camera_callback(Structure, NullPointerToNoneMixin):
     The frontend reads it only when :attr:`caps` has the
     :attr:`~.CameraCapabilityFlags.PLANAR` bit,
     so the struct of a core built against an older header may end before it.
+
+    .. seealso:: :attr:`.PlanarCameraDriver.frame_planar`
     """
 
     _fields_ = (
