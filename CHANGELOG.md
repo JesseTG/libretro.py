@@ -109,6 +109,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `copy.deepcopy` raising `TypeError`
   for a `retro_game_info`, `retro_game_info_ext` or `retro_framebuffer`
   whose `data` isn't `NULL`.
+- Fixed building libretro.py with MSVC producing no sample cores at all.
+  The OpenGL cores need `GL/glext.h`, which the Windows SDK lacks,
+  so they failed the CMake build and the wheel fell back to having no cores;
+  MSVC builds now skip just the OpenGL cores.
+  ([#26](https://github.com/JesseTG/libretro.py/issues/26))
 - Fixed `TypedArray` typing elements as `ctypes` objects
   when they're Python values at runtime;
   `arr[0]` on a `TypedArray[c_uint32]` is now an `int`, not a `c_uint32`.
