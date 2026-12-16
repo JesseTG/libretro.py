@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 from ctypes import POINTER, Array, Structure, c_char_p, c_int16, c_uint
 from dataclasses import dataclass
 from enum import CONFORM, IntEnum, IntFlag
-from typing import NewType, overload
+from typing import NewType, SupportsIndex, overload
 
 from libretro.api._utils import MemoDict, NullPointerToNoneMixin, deepcopy_array
 from libretro.ctypes import (
@@ -274,7 +274,7 @@ class retro_controller_info(Structure, NullPointerToNoneMixin):
         | Sequence[retro_controller_description]
         | Array[retro_controller_description]
         | None = None,
-        num_types: CIntArg[c_uint] | None = None,
+        num_types: c_uint | SupportsIndex | None = None,
     ):
         """
         Initialize a :class:`retro_controller_info`.

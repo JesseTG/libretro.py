@@ -88,6 +88,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `copy.deepcopy` raising `TypeError`
   for a `retro_game_info`, `retro_game_info_ext` or `retro_framebuffer`
   whose `data` isn't `NULL`.
+- Fixed `TypedArray` typing elements as `ctypes` objects
+  when they're Python values at runtime;
+  `arr[0]` on a `TypedArray[c_uint32]` is now an `int`, not a `c_uint32`.
+  This applies to integer, floating-point,
+  `c_bool`, `c_char`, `c_char_p` and `c_void_p` arrays.
+  `c_char_p` and `c_void_p` elements are `bytes | None` and `int | None`,
+  since `NULL` reads as `None`.
+  Code that called `.value` on any of these elements
+  now fails type-checking, as it always failed at runtime.
+- Fixed type errors when slicing or slice-assigning
+  a `TypedArray` of pointers and some other types,
+  and when assigning plain Python values, as in `arr[0] = 5`.
+- Fixed `TypedPointer` item assignment type-checking values that `ctypes` rejects,
+  such as `p[0] = 1.5` on an integer pointer.
+  It now also accepts `None` for string and pointer elements.
+- Fixed `TypedPointer[c_char_p]` typing its elements as `bytes`;
+  they're `bytes | None`, since `NULL` reads as `None`.
+  A `TypedPointer` to `c_char`, `c_void_p` or any other type
+  can now be indexed and assigned to without a type error.
+- Fixed `CIntArg`, `CFloatArg` and `CStringArg` type-checking arguments that `ctypes` rejects,
+  such as a `float` for an integer parameter,
+  a `c_float` for a `c_double` parameter,
+  or a `c_char` for a `char *` parameter.
+  `CIntArg` and `CFloatArg` now also accept any object with `__index__`, as `ctypes` does.
+  `CStringArg` now also accepts a `c_char` array or pointer,
+  such as a `create_string_buffer` result.
+- Fixed `TypedArray` and `TypedPointer` item assignment,
+  and the constructors of `retro_memory_map` and other structs,
+  type-checking objects with `_as_parameter_`.
+  `ctypes` only reads `_as_parameter_` for function arguments;
+  elsewhere it raises `TypeError`, or for `c_bool` stores the object's truthiness.
 
 ## [0.12.0] - 2026-09-22
 

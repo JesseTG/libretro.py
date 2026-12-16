@@ -12,9 +12,10 @@ from collections.abc import Sequence
 from ctypes import POINTER, Array, Structure, c_char_p, c_float, c_size_t, c_uint
 from dataclasses import dataclass
 from enum import IntEnum, IntFlag
+from typing import SupportsIndex
 
 from libretro.api._utils import MemoDict, NullPointerToNoneMixin, deepcopy_array
-from libretro.ctypes import CIntArg, TypedArray, TypedPointer, c_void_ptr
+from libretro.ctypes import TypedArray, TypedPointer, c_void_ptr
 
 from .frame import PixelFormat
 from .vr import VrReferenceSpace, retro_vr_reference_space
@@ -748,12 +749,12 @@ class retro_video_views(Structure, NullPointerToNoneMixin):
         | Array[retro_video_view]
         | Sequence[retro_video_view]
         | None = None,
-        num_views: CIntArg[c_uint] | None = None,
-        flags: CIntArg[c_uint] = 0,
+        num_views: c_uint | SupportsIndex | None = None,
+        flags: c_uint | SupportsIndex = 0,
         reference_space: VrReferenceSpace = VrReferenceSpace.LOCAL,
-        recommended_view_width: CIntArg[c_uint] = 0,
-        recommended_view_height: CIntArg[c_uint] = 0,
-        num_screens: CIntArg[c_uint] | None = None,
+        recommended_view_width: c_uint | SupportsIndex = 0,
+        recommended_view_height: c_uint | SupportsIndex = 0,
+        num_screens: c_uint | SupportsIndex | None = None,
         screens: TypedPointer[retro_video_screen]
         | TypedArray[retro_video_screen]
         | Array[retro_video_screen]

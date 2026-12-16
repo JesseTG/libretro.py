@@ -33,6 +33,7 @@ from ctypes import (
 )
 from dataclasses import dataclass
 from enum import Enum, IntFlag
+from typing import SupportsIndex
 
 from libretro.api._utils import MemoDict, NullPointerToNoneMixin, from_zero_terminated
 from libretro.ctypes import (
@@ -639,12 +640,12 @@ class retro_link_interface(Structure, NullPointerToNoneMixin):
 
     def __init__(
         self,
-        interface_version: CIntArg[c_uint] = 0,
+        interface_version: c_uint | SupportsIndex = 0,
         ports: TypedPointer[TypedPointer[retro_link_port_info]]
         | Array[TypedPointer[retro_link_port_info]]
         | Sequence[retro_link_port_info]
         | None = None,
-        flags: CIntArg[c_uint] = 0,
+        flags: c_uint | SupportsIndex = 0,
         attach: retro_link_attach_t | None = None,
         detach: retro_link_detach_t | None = None,
         peers: retro_link_peers_t | None = None,

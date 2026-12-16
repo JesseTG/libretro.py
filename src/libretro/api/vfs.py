@@ -32,7 +32,7 @@ from ctypes import (
 from dataclasses import dataclass
 from enum import IntEnum, IntFlag
 from os import PathLike
-from typing import Literal, overload
+from typing import Literal, SupportsIndex, overload
 
 from libretro.ctypes import (
     CBoolArg,
@@ -1461,7 +1461,7 @@ class retro_vfs_authorized_locations(Structure, NullPointerToNoneMixin):
         | Array[retro_vfs_authorized_location]
         | Sequence[retro_vfs_authorized_location]
         | None = None,
-        num_locations: CIntArg[c_size_t] | None = None,
+        num_locations: c_size_t | SupportsIndex | None = None,
     ):
         """
         Initialize a :class:`retro_vfs_authorized_locations`.
