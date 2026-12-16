@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import copy
-from ctypes import sizeof
+from ctypes import addressof, c_uint8, sizeof, string_at
 
 import pytest
 
@@ -58,6 +58,17 @@ def test_retro_framebuffer_deepcopy_with_no_data() -> None:
     assert dup.width == fb.width
     assert dup.height == fb.height
     assert dup.pitch == fb.pitch
+
+
+def test_retro_framebuffer_deepcopy_copies_the_pixels() -> None:
+    pixels = (c_uint8 * 8)(*range(8))
+    fb = retro_framebuffer(data=addressof(pixels), width=1, height=2, pitch=4)
+
+    dup = copy.deepcopy(fb)
+    pixels[0] = 99
+
+    assert dup.data is not None
+    assert string_at(dup.data, 8) == bytes(range(8))
 
 
 @pytest.mark.parametrize(

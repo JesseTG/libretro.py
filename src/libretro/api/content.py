@@ -25,6 +25,7 @@ from ctypes import (
     c_size_t,
     c_ubyte,
     c_uint,
+    cast,
 )
 from dataclasses import dataclass
 from os import PathLike
@@ -223,9 +224,10 @@ class retro_game_info(Structure, NullPointerToNoneMixin):
         >>> addressof(info) == addressof(info2)
         False
         """
+        data = deepcopy_buffer(self.data, self.size)
         return retro_game_info(
             path=self.path,
-            data=deepcopy_buffer(self.data, self.size),
+            data=cast(data, c_void_ptr) if data else None,
             size=self.size,
             meta=self.meta,
         )
@@ -1287,6 +1289,7 @@ class retro_game_info_ext(Structure, NullPointerToNoneMixin):
         >>> copy.deepcopy(info).full_path
         b'/test.bin'
         """
+        data = deepcopy_buffer(self.data, self.size)
         return retro_game_info_ext(
             full_path=self.full_path,
             archive_path=self.archive_path,
@@ -1295,7 +1298,7 @@ class retro_game_info_ext(Structure, NullPointerToNoneMixin):
             name=self.name,
             ext=self.ext,
             meta=self.meta,
-            data=deepcopy_buffer(self.data, self.size),
+            data=cast(data, c_void_ptr) if data else None,
             size=self.size,
             file_in_archive=self.file_in_archive,
             persistent_data=self.persistent_data,

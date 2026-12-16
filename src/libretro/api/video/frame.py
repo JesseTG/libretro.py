@@ -15,6 +15,7 @@ from ctypes import (
     c_uint,
     c_uint16,
     c_uint32,
+    cast,
 )
 from dataclasses import dataclass
 from enum import IntEnum, IntFlag
@@ -719,8 +720,9 @@ class retro_framebuffer(Structure, NullPointerToNoneMixin):
         Create a deep copy of this framebuffer, including the pixel data.
         Intended for use by :func:`copy.deepcopy`.
         """
+        data = deepcopy_buffer(self.data, self.height * self.pitch)
         return retro_framebuffer(
-            deepcopy_buffer(self.data, self.height * self.pitch),
+            cast(data, c_void_ptr) if data else None,
             self.width,
             self.height,
             self.pitch,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Sequence
-from ctypes import addressof
+from ctypes import addressof, c_uint8, string_at
 
 import pytest
 
@@ -101,6 +101,21 @@ def test_retro_game_info_deepcopy_copies_strings() -> None:
     assert dup is not info
     assert dup.path == info.path
     assert dup.size == info.size
+
+
+@pytest.mark.parametrize("info_type", [retro_game_info, retro_game_info_ext])
+def test_game_info_deepcopy_copies_data(
+    info_type: type[retro_game_info] | type[retro_game_info_ext],
+) -> None:
+    data = (c_uint8 * 4)(1, 2, 3, 4)
+    info = info_type(data=addressof(data), size=4)
+
+    dup = copy.deepcopy(info)
+    data[0] = 99
+
+    assert dup.size == 4
+    assert dup.data is not None
+    assert string_at(dup.data, 4) == bytes([1, 2, 3, 4])
 
 
 def test_retro_subsystem_memory_info_kwarg_init() -> None:

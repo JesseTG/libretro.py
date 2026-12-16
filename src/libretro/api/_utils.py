@@ -186,6 +186,16 @@ def deepcopy_buffer(ptr: c_void_p | int, size: int) -> Array[c_uint8] | None: ..
 
 
 def deepcopy_buffer(ptr: c_void_p | int | None, size: int) -> Array[c_uint8] | None:
+    """
+    Copy a buffer.
+
+    :param ptr: The buffer's first byte.
+    :param size: Size of the buffer, in bytes.
+    :return: The copy, or :obj:`None` if ``ptr`` is ``NULL`` or ``size`` is 0.
+        ``void *`` fields reject arrays, so :func:`~ctypes.cast` it before storing it in one.
+        The pointer keeps the copy alive.
+    :raises TypeError: If ``ptr`` isn't a ``void *`` or an address.
+    """
     if ptr is not None and not isinstance(ptr, (c_void_p, int)):
         raise TypeError(f"Expected c_void_p or int, got {type(ptr).__name__}")
 

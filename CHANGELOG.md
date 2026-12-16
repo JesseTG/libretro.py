@@ -85,6 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `ArrayVideoDriver` discarding the first frame
   passed to `refresh` before any call to `reinit`;
   it allocated the frame buffer without copying the frame into it.
+- Fixed `copy.deepcopy` raising `TypeError`
+  for a `retro_game_info`, `retro_game_info_ext` or `retro_framebuffer`
+  whose `data` isn't `NULL`.
 
 ## [0.12.0] - 2026-09-22
 
