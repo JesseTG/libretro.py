@@ -81,9 +81,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The sample cores now build against libretro-common `ae22debd42`.
 - `import libretro` no longer imports `moderngl`, PyOpenGL or `moderngl_window`,
   which roughly halves its import time.
-  `ModernGlVideoDriver` imports them on first access,
-  and `DEFAULT_DRIVER_MAP` now maps OpenGL contexts to a function
-  that imports them and returns a new `ModernGlVideoDriver`.
+  `ModernGlVideoDriver` imports `moderngl` and PyOpenGL on first access,
+  and `moderngl_window` only when given a `window`.
+  `DEFAULT_DRIVER_MAP` now maps OpenGL contexts to a function
+  that imports `ModernGlVideoDriver` and returns a new one.
 
 ### Removed
 

@@ -115,6 +115,7 @@ def test_opengl_loads_when_a_core_needs_it() -> None:
             "assert not {'moderngl', 'OpenGL', 'moderngl_window'} & sys.modules.keys()",
             "DEFAULT_DRIVER_MAP[HardwareContext.OPENGL_CORE]()",
             "assert {'moderngl', 'OpenGL'} <= sys.modules.keys()",
+            "assert 'moderngl_window' not in sys.modules",  # Only windows need it
         ]
     )
     subprocess.run([sys.executable, "-c", code], check=True)

@@ -30,18 +30,7 @@ from OpenGL.error import GLError
 from libretro.api.proc import retro_proc_address_t
 
 if TYPE_CHECKING:
-    import moderngl_window
     from moderngl_window.context.base import BaseWindow
-else:
-    try:
-        import moderngl_window
-        from moderngl_window.context.base import BaseWindow
-
-        # These features require moderngl_window,
-        # but I don't want to require that it be installed
-    except ImportError:
-        moderngl_window = None
-        BaseWindow = None
 
 from moderngl import (
     Buffer,
@@ -194,6 +183,13 @@ def _gl_error_str(code: int) -> str:
             return f"0x{code:X}"
 
 
+def _activate_context(window: BaseWindow) -> None:
+    # ModernGlVideoDriver.__init__ imported moderngl_window when it got a window class
+    import moderngl_window
+
+    moderngl_window.activate_context(window)
+
+
 def _warn_unhandled_gl_errors():
     # Should be called as soon as possible after entering Python from the core;
     # unhandled OpenGL errors from the core must not hamper the frontend.
@@ -328,12 +324,20 @@ class ModernGlVideoDriver(VideoDriver):
         self._window_class: type[BaseWindow] | None = None
 
         # TODO: Honor os.environ.get("MODERNGL_WINDOW")
-        if window is not None and moderngl_window is not None:
-            window_mode = _DEFAULT_WINDOW_IMPL if window == "default" else window
+        if window is not None:
             if not isinstance(window, str):
                 raise TypeError(f"Expected a str or None, got {type(window).__name__}")
 
-            self._window_class = moderngl_window.get_local_window_cls(window_mode)
+            try:
+                # Imported here because it loads NumPy, Pillow, and PyGLM
+                import moderngl_window
+            except ImportError:
+                # These features require moderngl_window,
+                # but I don't want to require that it be installed
+                pass
+            else:
+                window_mode = _DEFAULT_WINDOW_IMPL if window == "default" else window
+                self._window_class = moderngl_window.get_local_window_cls(window_mode)
 
     def __release_objects(self) -> None:
         if self._cpu_color:
@@ -611,7 +615,7 @@ class ModernGlVideoDriver(VideoDriver):
                     visible=True,
                     vsync=False,
                 )
-                moderngl_window.activate_context(self._window)
+                _activate_context(self._window)
                 self._context = self._window.ctx
             case HardwareContext.OPENGL, type() as window_class:
                 self._window = window_class(
@@ -622,7 +626,7 @@ class ModernGlVideoDriver(VideoDriver):
                     visible=True,
                     vsync=False,
                 )
-                moderngl_window.activate_context(self._window)
+                _activate_context(self._window)
                 self._context = self._window.ctx
             case HardwareContext.OPENGL_CORE, type() as window_class:
                 assert self._callback is not None, (
@@ -636,7 +640,7 @@ class ModernGlVideoDriver(VideoDriver):
                     visible=True,
                     vsync=False,
                 )
-                moderngl_window.activate_context(self._window)
+                _activate_context(self._window)
                 self._context = self._window.ctx
             case HardwareContext.NONE, None:
                 # Create a default context with OpenGL 3.3 core profile;
