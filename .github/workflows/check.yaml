@@ -149,6 +149,9 @@ jobs:
           create-symlink: true
           variant: ${{ runner.os == 'Windows' && 'sccache' || 'ccache' }} # Equivalent to (runner.os == 'Windows') ? 'sccache' : 'ccache'
           # Using sccache on Windows due to https://github.com/hendrikmuhs/ccache-action/issues/112
+          # Homebrew has no Intel macOS bottle for ccache,
+          # so `brew install ccache` would build it and its dependencies for hours
+          install: ${{ matrix.platform == 'macosx_x86_64' && 'binary' || 'detect' }}
           verbose: 2
           evict-old-files: job
 
