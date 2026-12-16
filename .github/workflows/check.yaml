@@ -205,14 +205,38 @@ jobs:
           7z x $zip "-o$env:RUNNER_TEMP" -y > $null
           "$env:RUNNER_TEMP\$name\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
+      # The runners have no GPU, so without Mesa's llvmpipe the OpenGL tests would skip.
+      # glcontext (via GLCONTEXT_WIN_LIBGL) and PyOpenGL (via PATH)
+      # must both load Mesa's opengl32.dll, not System32's.
+      # mesa-dist-win has no ARM64 build, so win_arm64 still skips them.
+      - name: Install Mesa
+        if: matrix.platform == 'win_amd64'
+        shell: pwsh
+        env:
+          MESA_VERSION: "26.3.1"
+          MESA_SHA256: "64e84cf13d67dd354640bf443ed0445e6a83afd06a5729f0750b3744d633b3f1"
+        run: |
+          $name = "mesa3d-$env:MESA_VERSION-release-msvc"
+          $archive = "$env:RUNNER_TEMP\$name.7z"
+          $dir = "$env:RUNNER_TEMP\mesa"
+          curl.exe -fsSL --retry 3 -o $archive "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/$name.7z"
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:MESA_SHA256) { throw "$name.7z has the wrong SHA-256" }
+          7z e $archive "-o$dir" x64\opengl32.dll x64\libgallium_wgl.dll -y > $null
+          $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          "GLCONTEXT_WIN_LIBGL=$dir\opengl32.dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "GALLIUM_DRIVER=llvmpipe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
       - name: Build wheels with cibuildwheel
         uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         env:
           CC: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-clang' || 'gcc' }}"
           CXX: "${{ matrix.platform == 'win_arm64' && 'aarch64-w64-mingw32-clang++' || 'g++' }}"
           CIBW_ARCHS: native
-          # glcontext has no cp315 wheels, so the tests build it from source (and need Xlib's headers)
-          CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel
+          # glcontext has no cp315 wheels, so the tests build it from source (and need Xlib's headers).
+          # glcontext's Linux backend needs an X server,
+          # so the tests run on Xvfb with Mesa's llvmpipe instead of skipping the OpenGL tests.
+          CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel mesa-dri-drivers mesa-libGL xorg-x11-server-Xvfb xorg-x11-xauth
+          CIBW_TEST_COMMAND_LINUX: xvfb-run -a pytest {project}
           # FETCHCONTENT_BASE_DIR points CMake at the cached ``.fetchcontent``
           # directory so FetchContent reuses the already-cloned dependencies.
           # On Linux the build runs in the manylinux container, which sees the
