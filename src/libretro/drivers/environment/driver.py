@@ -66,6 +66,7 @@ from libretro.api import (
     retro_variable,
     retro_vfs_authorized_locations,
     retro_vfs_interface_info,
+    retro_video_views,
 )
 from libretro.api.input import Port
 from libretro.ctypes import TypedPointer, c_void_ptr
@@ -467,6 +468,12 @@ class EnvironmentDriver(Protocol):
     def _get_vfs_authorized_locations(
         self, locations: TypedPointer[retro_vfs_authorized_locations]
     ) -> bool:
+        return False
+
+    def _set_video_views(self, views: TypedPointer[retro_video_views]) -> bool:
+        return False
+
+    def _get_video_views_status(self, status: TypedPointer[c_uint]) -> bool:
         return False
 
     # ruff: enable[ARG002]

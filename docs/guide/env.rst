@@ -194,9 +194,9 @@ and the driver interfaces that handle them.
     * - :attr:`~.EnvironmentCall.GET_AUDIO_SAMPLE_BATCH_MULTI`
       - Not supported
     * - :attr:`~.EnvironmentCall.SET_VIDEO_VIEWS`
-      - Not supported
+      - :attr:`.VideoViewsDriver.views`
     * - :attr:`~.EnvironmentCall.GET_VIDEO_VIEWS_STATUS`
-      - Not supported
+      - :attr:`.VideoViewsDriver.view_status`
     * - :attr:`~.EnvironmentCall.GET_VR_FRAME_STATE`
       - Not supported
     * - :attr:`~.EnvironmentCall.GET_VR_HEAD_POSE`

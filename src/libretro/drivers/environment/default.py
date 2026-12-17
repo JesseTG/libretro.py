@@ -65,6 +65,7 @@ from libretro.api import (
     retro_variable,
     retro_vfs_authorized_locations,
     retro_vfs_interface_info,
+    retro_video_views,
 )
 from libretro.ctypes import TypedPointer
 
@@ -363,6 +364,12 @@ class DefaultEnvironmentDriver(DictEnvironmentDriver):
                 self._get_vfs_authorized_locations(
                     cast(data, TypedPointer[retro_vfs_authorized_locations])
                 )
+            ),
+            EnvironmentCall.SET_VIDEO_VIEWS: lambda data: self._set_video_views(
+                cast(data, TypedPointer[retro_video_views])
+            ),
+            EnvironmentCall.GET_VIDEO_VIEWS_STATUS: lambda data: self._get_video_views_status(
+                cast(data, TypedPointer[c_uint])
             ),
         }
 

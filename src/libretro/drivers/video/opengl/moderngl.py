@@ -62,8 +62,8 @@ from ..driver import (
     FrameBufferSpecial,
     Screenshot,
     UnsupportedContextError,
-    VideoDriver,
 )
+from ..views import VideoViewsMixin
 
 _CONTEXTS = frozenset((HardwareContext.NONE, HardwareContext.OPENGL_CORE, HardwareContext.OPENGL))
 
@@ -228,10 +228,12 @@ def _warn_unhandled_gl_errors():
         warnings.warn(f"Core did not handle the following OpenGL errors: {error_string}")
 
 
-class ModernGlVideoDriver(VideoDriver):
+class ModernGlVideoDriver(VideoViewsMixin):
     """
     A video driver that exposes an OpenGL context to the :term:`core`
     via :mod:`moderngl` and PyOpenGL.
+
+    It accepts views but shows the packed frame.
     """
 
     def __init__(
@@ -291,6 +293,7 @@ class ModernGlVideoDriver(VideoDriver):
             is neither :obj:`None` nor a pair of :class:`int`.
         :raises ValueError: If either component of ``max_gl_version`` or ``gl_version`` is negative.
         """
+        super().__init__()
         package_files = resources.files(modules[__name__].__package__)
         # TODO: Support passing SPIR-V shaders as bytes
         match vertex_shader:
