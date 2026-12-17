@@ -19,6 +19,8 @@ that presents either kind of frame the wrong way up.
 from __future__ import annotations
 
 import gc
+import subprocess
+import sys
 import weakref
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -90,6 +92,17 @@ void main() {
 """
 
 _SHADED_QUADRANTS = ((255, 0, 0), (0, 255, 0), (0, 0, 0), (255, 255, 0))
+
+# A script whose driver is a global,
+# so it's finalized only once Python is shutting down.
+_KEEP_A_DRIVER_UNTIL_EXIT = """\
+from libretro import ModernGlVideoDriver, Session
+from libretro.samples.custom import hw_geometry_test
+
+video = ModernGlVideoDriver()
+with Session(hw_geometry_test, None, video=video) as session:
+    session.run()
+"""
 
 
 def _pixel_at(pixels: memoryview[int], width: int, x: int, y: int, /) -> tuple[int, int, int]:
@@ -378,3 +391,21 @@ def test_collecting_one_driver_leaves_another_working(load_core: SampleCoreLoade
             f"Frame #{frame.index} ({frame.kind}, {frame.width}x{frame.height}) "
             f"is not four equal quadrants: {census}"
         )
+
+
+def test_a_driver_alive_at_exit_is_released_quietly(load_core: SampleCoreLoader) -> None:
+    """
+    A driver that's still alive when Python exits is released without an error.
+
+    Regression test: the driver's finalizer used to be the first code
+    to load the function that identifies the current OpenGL context.
+    Loading it imports modules, which fails once Python is shutting down,
+    so a driver kept in a script's global printed a traceback at exit.
+    The exit code stayed 0, so only stderr shows the failure.
+    """
+    load_core("custom", "hw_geometry_test")  # Skips if the script couldn't load it either
+    result = subprocess.run(
+        [sys.executable, "-c", _KEEP_A_DRIVER_UNTIL_EXIT], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Exception ignored" not in result.stderr, result.stderr

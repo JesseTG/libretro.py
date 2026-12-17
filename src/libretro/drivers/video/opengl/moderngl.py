@@ -663,6 +663,10 @@ class ModernGlVideoDriver(VideoDriver):
             self._context.release()
             self._context = None
 
+        # Loading it imports modules, which fails once Python is shutting down,
+        # and __del__ may first need it then
+        _current_context_function()
+
         geometry = self._system_av_info.geometry
 
         match context_type, self._window_class:
