@@ -10,6 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > breaking changes may be introduced
 > at any time without warning.
 
+## [Unreleased]
+
+### Added
+
+- Added `FormattedLogDriver`,
+  which applies the `printf`-style arguments of a core's log messages.
+  It needs a small C library that comes with the platform-specific wheels,
+  so creating one raises `ImportError` on the pure-Python wheel.
+- Added the `log_test` sample core.
+
 ## [0.14.0] - 2026-12-23
 
 It's a Festivus miracle!

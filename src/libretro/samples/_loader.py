@@ -8,50 +8,14 @@ Cores are loaded on first access and cached for the lifetime of the process.
 
 from __future__ import annotations
 
-import importlib
 import sys
 from functools import cache
-from pathlib import Path
 from typing import TYPE_CHECKING
+
+from libretro._library import find_shared_library, shared_library_name
 
 if TYPE_CHECKING:
     from libretro.core import Core
-
-
-def _shared_library_suffix() -> str:
-    """
-    Return the shared-library suffix for the current platform,
-    including the leading dot.
-
-    :return: ``".dll"`` on Windows, ``".dylib"`` on macOS, ``".so"`` elsewhere.
-    """
-    if sys.platform == "win32":
-        return ".dll"
-    if sys.platform == "darwin":
-        return ".dylib"
-    return ".so"
-
-
-def _locate(category: str, name: str) -> Path | None:
-    """
-    Search the :obj:`__path__` of ``libretro.samples.<category>`` for the shared
-    library that backs the named sample core.
-
-    :param category: One of ``audio``, ``input``, ``midi``, ``tests``, ``video``, ``custom``.
-    :param name: The bare core name without the ``_libretro`` suffix or extension.
-    :return: The first matching path, or :obj:`None` if no candidate exists.
-    """
-    filename = f"{name}_libretro{_shared_library_suffix()}"
-    package = importlib.import_module(f"libretro.samples.{category}")
-    # Editable installs of scikit-build-core projects extend ``__path__`` with
-    # both the source tree and the install directory containing the compiled
-    # artifacts; ``importlib.resources.files`` only returns the first entry,
-    # so we look at the package's own ``__path__`` to multiplex across both.
-    for root in package.__path__:
-        candidate = Path(root) / filename
-        if candidate.is_file():
-            return candidate
-    return None
 
 
 @cache
@@ -70,9 +34,9 @@ def load_sample_core(category: str, name: str) -> Core:
     """
     from libretro.core import Core  # local import avoids a cycle with libretro.samples
 
-    path = _locate(category, name)
+    path = find_shared_library(f"libretro.samples.{category}", f"{name}_libretro")
     if path is None:
-        filename = f"{name}_libretro{_shared_library_suffix()}"
+        filename = shared_library_name(f"{name}_libretro")
         raise ImportError(
             f"Sample core 'libretro.samples.{category}.{name}' is not bundled "
             f"with this libretro.py installation "

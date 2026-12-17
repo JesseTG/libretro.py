@@ -17,6 +17,7 @@ from libretro.samples._loader import load_sample_core
 _NAMES = (
     # Driver-specific cores
     "led_test",
+    "log_test",
     "rumble_test",
     "sensor_test",
     "camera_test",

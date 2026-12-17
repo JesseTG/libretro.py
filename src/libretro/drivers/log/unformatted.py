@@ -24,6 +24,11 @@ class UnformattedLogDriver(LogDriver):
 
     All received messages are also stored in :attr:`records`
     for later inspection.
+
+    .. seealso::
+
+        :class:`.FormattedLogDriver`
+            Also applies each message's ``printf``-style arguments, but needs compiled code.
     """
 
     _logger: Logger
