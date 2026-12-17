@@ -28,6 +28,7 @@ ALL_SAMPLE_CORES = [
     ("custom", "rumble_test"),
     ("custom", "sensor_test"),
     ("custom", "camera_test"),
+    ("custom", "video_views_test"),
     ("custom", "microphone_test"),
     ("custom", "power_test"),
     ("custom", "perf_test"),

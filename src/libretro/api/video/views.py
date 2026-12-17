@@ -4,8 +4,8 @@ and how the frontend should show each screen.
 
 .. seealso::
 
-    :mod:`libretro.drivers.video`
-        libretro.py's video drivers, none of which present views yet.
+    :class:`.VideoViewsDriver`
+        The video drivers that accept a map, check it, and keep a copy.
 """
 
 from collections.abc import Sequence

@@ -66,7 +66,7 @@ from libretro.drivers.sensor import SensorDriver
 from libretro.drivers.timing import TimingDriver
 from libretro.drivers.user import UserDriver
 from libretro.drivers.vfs import FileSystemDriver
-from libretro.drivers.video import FrameBufferSpecial, VideoDriver
+from libretro.drivers.video import FrameBufferSpecial, VideoDriver, VideoViewsDriver
 from libretro.drivers.video.driver import UnsupportedContextError
 
 from .default import DefaultEnvironmentDriver
@@ -2299,6 +2299,38 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
             )
 
         dir[0] = self._path.file_browser_start_dir
+        return True
+
+    @override
+    def _set_video_views(self, views: TypedPointer[retro_video_views]) -> bool:
+        video = self._video
+        if not isinstance(video, VideoViewsDriver) or video.view_status is None:
+            return False
+
+        if not views:
+            raise ValueError("RETRO_ENVIRONMENT_SET_VIDEO_VIEWS doesn't accept NULL")
+
+        sent = views[0]
+        video.views = sent  # Raises UnsupportedEnvCall for a refused map
+
+        # Outputs, set only for an accepted map: no headset, and no screen left out
+        sent.recommended_view_width = 0
+        sent.recommended_view_height = 0
+        if sent.flags & VideoViewsFlags.SCREENS and sent.screens_left_out:
+            sent.screens_left_out[0] = 0
+
+        return True
+
+    @override
+    def _get_video_views_status(self, status: TypedPointer[c_uint]) -> bool:
+        video = self._video
+        if not isinstance(video, VideoViewsDriver) or video.view_status is None:
+            return False
+
+        if not status:
+            raise ValueError("RETRO_ENVIRONMENT_GET_VIDEO_VIEWS_STATUS doesn't accept NULL")
+
+        status[0] = video.view_status
         return True
 
 

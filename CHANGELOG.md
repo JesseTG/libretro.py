@@ -49,11 +49,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `RawFramebufferCameraDriver`, `OpenGlCameraDriver` and `PlanarCameraDriver`,
   one protocol for each way a camera driver can deliver frames.
 - Added `CameraDriver.started`.
+- Added `VideoViewsDriver`, a protocol for video drivers
+  that answer `SET_VIDEO_VIEWS` and `GET_VIDEO_VIEWS_STATUS`
+  through its `views` and `view_status` properties.
+  `view_status` is `None` by default, which refuses both calls.
+- Added `VideoViewsMixin`, which implements `VideoViewsDriver`
+  and refuses maps that break the rules in `libretro.h`.
+  `ArrayVideoDriver`, `ModernGlVideoDriver` and `MultiVideoDriver` now use it.
+  They keep the map but still show the packed frame.
 - Added `PillowCameraDriver`,
   which shows a core an iterable of `PillowCameraFrame`s:
   Pillow images, raw XRGB8888 buffers or planar frames.
   It needs the new `pillow` extra.
-- Added the `camera_test` sample core.
+- Added the `camera_test` and `video_views_test` sample cores.
 - Added Python 3.15 and its free-threaded build to the CI pipeline.
   _All future pull requests must pass type-checking and tests on 3.15._
 - Added Windows ARM64 wheels.
@@ -78,7 +86,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Session` now polls the camera before each frame while the core has it on,
   and calls the core's `initialized` and `deinitialized` camera callbacks.
   If the core leaves its camera on, `Session` stops it and issues a warning.
-- The sample cores now build against libretro-common `ae22debd42`.
+- The sample cores now build against libretro-common `0dba360487`.
 - `import libretro` no longer imports `moderngl`, PyOpenGL or `moderngl_window`,
   which roughly halves its import time.
   `ModernGlVideoDriver` imports `moderngl` and PyOpenGL on first access,
