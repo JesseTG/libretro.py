@@ -1060,6 +1060,12 @@ class ModernGlVideoDriver(VideoDriver):
     def __init_fbo(self, width: int, height: int):
         assert self._context is not None
         with self._context.debug_scope("libretro.ModernGlVideoDriver.__init_fbo"):
+            if self._fbo:
+                # moderngl rebinds the last framebuffer used, even once it's released.
+                # That's an error unless the new one happens to get the same name,
+                # so use the default framebuffer in the meantime.
+                self._context.detect_framebuffer(0).use()
+
             self.__release_fbo()
             size = (width, height)
 
