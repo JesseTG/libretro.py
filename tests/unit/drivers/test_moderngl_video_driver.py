@@ -1,13 +1,15 @@
 """
-Unit tests for :class:`.ModernGlVideoDriver`'s version knobs and deferred import.
+Unit tests for :class:`.ModernGlVideoDriver`'s version knobs, deferred import, and cleanup.
 
 None of these create an OpenGL context;
-they only exercise the negotiation in :meth:`.ModernGlVideoDriver.set_context`
-and when :mod:`libretro` loads the driver.
+they only exercise the negotiation in :meth:`.ModernGlVideoDriver.set_context`,
+when :mod:`libretro` loads the driver,
+and collecting a driver whose ``__init__`` failed.
 """
 
 from __future__ import annotations
 
+import gc
 import subprocess
 import sys
 from typing import TYPE_CHECKING
@@ -93,6 +95,23 @@ def test_negative_versions_are_rejected(bad: tuple[int, int]) -> None:
         ModernGlVideoDriver(max_gl_version=bad)
     with pytest.raises(ValueError, match="non-negative"):
         ModernGlVideoDriver(gl_version=bad)
+
+
+def test_a_driver_that_failed_to_initialize_is_collected_quietly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Regression test: ``__del__`` raised :class:`AttributeError`
+    for a driver whose ``__init__`` raised before setting its attributes.
+    """
+    unraisable: list[sys.UnraisableHookArgs] = []
+    monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
+
+    with pytest.raises(ValueError):
+        ModernGlVideoDriver(max_gl_version=(-1, 0))
+
+    gc.collect()
+    assert not unraisable, f"__del__ raised {unraisable[0].exc_value!r}"
 
 
 def test_every_package_exports_the_same_driver() -> None:

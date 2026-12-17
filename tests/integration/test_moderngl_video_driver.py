@@ -18,8 +18,10 @@ that presents either kind of frame the wrong way up.
 
 from __future__ import annotations
 
+import gc
+import weakref
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from typing import TYPE_CHECKING
@@ -36,12 +38,16 @@ if TYPE_CHECKING:
 
     from libretro.core import Core
     from libretro.drivers.video.opengl.moderngl import ModernGlVideoDriver
+
+    # PyOpenGL ships no type stubs
+    def get_current_context() -> int | None: ...
 else:
     # Skip this whole module unless the libretro.py[opengl] extra is installed.
     moderngl = pytest.importorskip("moderngl")
     ModernGlVideoDriver = pytest.importorskip(
         "libretro.drivers.video.opengl.moderngl"
     ).ModernGlVideoDriver
+    get_current_context = pytest.importorskip("OpenGL.platform").PLATFORM.GetCurrentContext
 
 pytestmark = pytest.mark.opengl
 
@@ -111,13 +117,19 @@ class _Frame:
         return self.counts.get(colour, 0)
 
 
-def _capture(core: Core, video: ModernGlVideoDriver) -> list[_Frame]:
+def _capture(
+    core: Core,
+    video: ModernGlVideoDriver,
+    after_first_frame: Callable[[], None] | None = None,
+) -> list[_Frame]:
     """
     Run ``core`` for :data:`_FRAME_COUNT` frames and return what the driver presented.
 
     ``refresh`` is wrapped rather than replaced,
     only so each frame can be labelled with the path it came in on;
     the real driver still does all the work.
+
+    :param after_first_frame: Called once between the first and second frames, if given.
     """
     kinds: list[str] = []
     refresh = video.refresh
@@ -139,6 +151,9 @@ def _capture(core: Core, video: ModernGlVideoDriver) -> list[_Frame]:
     frames: list[_Frame] = []
     with Session(core, None, video=video) as session:
         for index in range(_FRAME_COUNT):
+            if index == 1 and after_first_frame:
+                after_first_frame()
+
             session.run()
             screenshot = video.screenshot()
             assert screenshot is not None, f"No frame to show after run #{index}"
@@ -329,4 +344,37 @@ def test_hardware_frames_pass_through_the_shader_in_their_entirety(
         assert census == dict.fromkeys(_SHADED_QUADRANTS, quarter), (
             f"Frame #{frame.index} ({frame.width}x{frame.height}) "
             f"did not come out of the shader intact: {census}"
+        )
+
+
+def test_collecting_one_driver_leaves_another_working(load_core: SampleCoreLoader) -> None:
+    """
+    Garbage-collecting a driver doesn't disturb another one mid-session.
+
+    Regression test: a collected driver's objects used to be released
+    from whichever context was current,
+    deleting any of the other driver's objects that shared their names.
+    Releasing its own context then left no context current at all,
+    so the other driver hung the next time it checked for OpenGL errors.
+    """
+    core = load_core("custom", "hw_geometry_test")
+    # Kept alive until collect() runs,
+    # so the collector can't free it before the second driver's session starts.
+    garbage = [ModernGlVideoDriver()]
+    _capture(core, garbage[0])
+    collected = weakref.ref(garbage[0])
+
+    def collect() -> None:
+        context = get_current_context()
+        garbage.clear()
+        gc.collect()
+        assert collected() is None, "Expected the first driver to be collected"
+        assert get_current_context() == context, "Collecting a driver changed the current context"
+
+    for frame in _capture(core, ModernGlVideoDriver(), after_first_frame=collect):
+        quarter = frame.pixels // 4
+        census = {colour: frame.count(colour) for colour in _QUADRANTS}
+        assert census == dict.fromkeys(_QUADRANTS, quarter), (
+            f"Frame #{frame.index} ({frame.kind}, {frame.width}x{frame.height}) "
+            f"is not four equal quadrants: {census}"
         )

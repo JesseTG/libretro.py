@@ -27,17 +27,12 @@ if TYPE_CHECKING:
 
 def pytest_itemcollected(item: pytest.Item) -> None:
     """
-    Run each module in its own subprocess, and each OpenGL test in one of its own.
+    Run each module in its own subprocess.
 
     Pytest only calls this for tests in this package.
-    To give another test its own subprocess, mark it with ``@pytest.mark.isolated``.
+    To give a test its own subprocess, mark it with ``@pytest.mark.isolated``.
     """
-    if item.get_closest_marker("opengl"):
-        # When a ModernGlVideoDriver is garbage-collected,
-        # any other one in the same process loses its OpenGL context.
-        item.add_marker(pytest.mark.isolated)
-    else:
-        item.add_marker(pytest.mark.isolated(group=item.path.stem))
+    item.add_marker(pytest.mark.isolated(group=item.path.stem))
 
 
 type SampleCoreLoader = Callable[[str, str], "Core"]

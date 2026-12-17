@@ -14,11 +14,15 @@
 
 from __future__ import annotations
 
+import ctypes
 import struct
+import sys
 import warnings
 from array import array
-from collections.abc import Iterator, Sequence, Set
+from collections.abc import Callable, Iterator, Sequence, Set
 from copy import deepcopy
+from ctypes.util import find_library
+from functools import cache
 from importlib import resources
 from sys import modules
 from typing import TYPE_CHECKING, cast, override
@@ -148,6 +152,31 @@ def _get_gl_error() -> int:
         return cast(int, GL.glGetError())
     except GLError as e:
         return cast(int, e.err)
+
+
+@cache
+def _current_context_function() -> Callable[[], int | None]:
+    """
+    Load the function that returns the calling thread's current OpenGL context.
+
+    It comes from the window system that ``glcontext`` uses,
+    which isn't always the one PyOpenGL uses (it picks EGL on Wayland).
+    """
+    if sys.platform == "win32":
+        function = ctypes.WinDLL("opengl32").wglGetCurrentContext
+    elif sys.platform == "darwin":
+        function = ctypes.CDLL(find_library("OpenGL")).CGLGetCurrentContext
+    else:
+        function = ctypes.CDLL(find_library("GL")).glXGetCurrentContext
+
+    function.restype = ctypes.c_void_p
+    function.argtypes = ()
+    return function
+
+
+def _current_context() -> int | None:
+    """Return the calling thread's current OpenGL context as an opaque handle, or :obj:`None`."""
+    return _current_context_function()()
 
 
 def _extract_gl_errors() -> Iterator[int]:
@@ -339,11 +368,22 @@ class ModernGlVideoDriver(VideoDriver):
                 window_mode = _DEFAULT_WINDOW_IMPL if window == "default" else window
                 self._window_class = moderngl_window.get_local_window_cls(window_mode)
 
-    def __release_objects(self) -> None:
-        if self._cpu_color:
-            self._cpu_color.release()
-            self._cpu_color = None
+    def __release_fbo(self) -> None:
+        """Release the framebuffer that frames are presented in, and its attachments."""
+        if self._depth:
+            self._depth.release()
+            self._depth = None
 
+        if self._color:
+            self._color.release()
+            self._color = None
+
+        if self._fbo:
+            self._fbo.release()
+            self._fbo = None
+
+    def __release_hw_render(self) -> None:
+        """Release the framebuffer that the core renders to, and its attachments."""
         if self._hw_render_depth:
             self._hw_render_depth.release()
             self._hw_render_depth = None
@@ -356,17 +396,13 @@ class ModernGlVideoDriver(VideoDriver):
             self._hw_render_fbo.release()
             self._hw_render_fbo = None
 
-        if self._depth:
-            self._depth.release()
-            self._depth = None
+    def __release_objects(self) -> None:
+        if self._cpu_color:
+            self._cpu_color.release()
+            self._cpu_color = None
 
-        if self._color:
-            self._color.release()
-            self._color = None
-
-        if self._fbo:
-            self._fbo.release()
-            self._fbo = None
+        self.__release_hw_render()
+        self.__release_fbo()
 
         if self._vbo:
             self._vbo.release()
@@ -383,11 +419,34 @@ class ModernGlVideoDriver(VideoDriver):
             self._shader_program = None
 
     def __del__(self):
-        """Clean up allocated OpenGL resources and the underlying context."""
-        self.__release_objects()
-        if self._context:
-            self._context.release()
+        """
+        Release this driver's OpenGL objects and context.
+
+        Whichever context was current beforehand is current again afterward,
+        unless it was this driver's.
+        """
+        # Unset if __init__ raised early, but then there's nothing to release
+        context: Context | None = getattr(self, "_context", None)
+        if context is None:
+            return
+
+        previous = _current_context()
+        # Like `with context:`, but exits after release(),
+        # which replaces the mglo that Context.__exit__ needs
+        context_impl = context.mglo
+        context_impl.__enter__()
+        ours = _current_context()
+        try:
+            # Release deletes each object from the current context,
+            # whether or not that's the context that owns it
+            self.__release_objects()
+        finally:
+            # Usually leaves no context current, too
+            context.release()
             self._context = None
+            if previous is not None and previous != ours:
+                # Makes the context that __enter__ saved current again
+                context_impl.__exit__(None, None, None)
 
     @override
     def set_context(self, callback: retro_hw_render_callback) -> None:
@@ -667,7 +726,8 @@ class ModernGlVideoDriver(VideoDriver):
 
         self._context.clear_errors()
         with self._context.debug_scope("libretro.ModernGlVideoDriver.reinit"):
-            self._context.gc_mode = "auto"
+            # Not gc_mode "auto", which releases objects as they're collected,
+            # from whichever context is current
             self.__init_fbo(*self.__get_presentation_size())
 
             self._shader_program = self._context.program(
@@ -1000,10 +1060,7 @@ class ModernGlVideoDriver(VideoDriver):
     def __init_fbo(self, width: int, height: int):
         assert self._context is not None
         with self._context.debug_scope("libretro.ModernGlVideoDriver.__init_fbo"):
-            self._fbo = None
-            self._color = None
-            self._depth = None
-
+            self.__release_fbo()
             size = (width, height)
 
             # Similar to glGenTextures, glBindTexture, and glTexImage2D
@@ -1029,10 +1086,7 @@ class ModernGlVideoDriver(VideoDriver):
             assert self._callback is not None
             assert self._system_av_info is not None
 
-            self._hw_render_fbo = None
-            self._hw_render_color = None
-            self._hw_render_depth = None
-
+            self.__release_hw_render()
             size = self.__get_framebuffer_size()
 
             # Similar to glGenTextures, glBindTexture, and glTexImage2D

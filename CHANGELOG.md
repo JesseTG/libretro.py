@@ -85,6 +85,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `moderngl_window` only when given a `window`.
   `DEFAULT_DRIVER_MAP` now maps OpenGL contexts to a function
   that imports `ModernGlVideoDriver` and returns a new one.
+- `ModernGlVideoDriver.context` no longer has `gc_mode` set to `"auto"`.
+  Objects created through it now last until they or the context are released,
+  instead of being released from whichever context is current when they're collected.
 
 ### Removed
 
@@ -169,6 +172,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with any performance driver.
 - Fixed a location driver's `initialized` and `deinitialized` callbacks changing
   when the core reused the memory of the `retro_location_callback` it registered.
+- Fixed garbage-collecting a `ModernGlVideoDriver`
+  deleting OpenGL objects from whichever context was current
+  and then leaving no context current,
+  which broke or hung any other `ModernGlVideoDriver` in the same process.
+- Fixed `ModernGlVideoDriver.__del__` raising `AttributeError`
+  for a driver whose `__init__` raised.
 
 ## [0.12.0] - 2026-09-22
 
