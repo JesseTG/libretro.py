@@ -277,7 +277,8 @@ jobs:
           # glcontext's Linux backend needs an X server,
           # so the tests run on Xvfb with Mesa's llvmpipe instead of skipping the OpenGL tests.
           CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel mesa-dri-drivers mesa-libGL xorg-x11-server-Xvfb xorg-x11-xauth
-          CIBW_TEST_COMMAND_LINUX: xvfb-run -a pytest {project}
+          # The doctests run separately, as in pyproject.toml's test-command.
+          CIBW_TEST_COMMAND_LINUX: xvfb-run -a pytest {project}/tests && pytest {project}/src
           # pytest-github-actions-annotate-failures only runs if GITHUB_ACTIONS=true,
           # which the container doesn't inherit.
           # GITHUB_WORKSPACE makes its paths relative to the container's copy of the repo.

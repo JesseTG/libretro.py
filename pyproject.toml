@@ -52,8 +52,7 @@ build = ['build == 1.4.2', 'twine == 6.2.0', 'pre-commit == 3.7.*']
 lint = ['pyright == 1.1.*', "ruff == 0.15.*"]
 test = [
     "pytest == 9.0.3",
-    "pytest-xdist == 3.8.0",
-    "pytest-isolated == 0.4.4",
+    "pytest-isolated == 0.7.0",
     "Pillow == 13.0.0",
     "numpy == 2.5.5",
     "hypothesis == 6.152.9",
@@ -117,7 +116,9 @@ wheel.cmake = false
 [tool.cibuildwheel]
 test-groups = ["test"]
 test-extras = ["all"]
-test-command = "pytest {project}"
+# Collecting the doctests imports libretro from src.
+# A separate run lets the tests import the installed wheel.
+test-command = ["pytest {project}/tests", "pytest {project}/src"]
 
 [tool.ruff]
 line-length = 99
@@ -173,7 +174,8 @@ markers = [
     "opengl: requires the libretro.py[opengl] extra and a working GL context",
     "slow: long-running; excluded from PR CI by default",
 ]
-required_plugins = ["pytest-assert-type", "hypothesis", "pytest-isolated"]
+required_plugins = ["pytest-assert-type", "hypothesis", "pytest-isolated >= 0.7"]
+isolated_numprocesses = "auto"
 norecursedirs = [
     "_darcs",
     ".*",
