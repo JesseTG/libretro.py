@@ -180,7 +180,7 @@ def _current_context() -> int | None:
 
 
 def _extract_gl_errors() -> Iterator[int]:
-    # glGetError does _not_ return the most error;
+    # glGetError does _not_ return the most recent error;
     # it turns out OpenGL maintains a queue of errors,
     # and glGetError pops the most recent one.
     err: int
