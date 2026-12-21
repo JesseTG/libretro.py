@@ -1,12 +1,17 @@
 """
-Unit tests for :class:`.ModernGlVideoDriver`'s version knobs.
+Unit tests for :class:`.ModernGlVideoDriver`'s version knobs, deferred import, and cleanup.
 
 None of these create an OpenGL context;
-they only exercise the negotiation in :meth:`.ModernGlVideoDriver.set_context`.
+they only exercise the negotiation in :meth:`.ModernGlVideoDriver.set_context`,
+when :mod:`libretro` loads the driver,
+and collecting a driver whose ``__init__`` failed.
 """
 
 from __future__ import annotations
 
+import gc
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -90,3 +95,59 @@ def test_negative_versions_are_rejected(bad: tuple[int, int]) -> None:
         ModernGlVideoDriver(max_gl_version=bad)
     with pytest.raises(ValueError, match="non-negative"):
         ModernGlVideoDriver(gl_version=bad)
+
+
+def test_a_driver_that_failed_to_initialize_is_collected_quietly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """
+    Regression test: ``__del__`` raised :class:`AttributeError`
+    for a driver whose ``__init__`` raised before setting its attributes.
+    """
+    unraisable: list[sys.UnraisableHookArgs] = []
+    monkeypatch.setattr(sys, "unraisablehook", unraisable.append)
+
+    with pytest.raises(ValueError):
+        ModernGlVideoDriver(max_gl_version=(-1, 0))
+
+    gc.collect()
+    assert not unraisable, f"__del__ raised {unraisable[0].exc_value!r}"
+
+
+def test_every_package_exports_the_same_driver() -> None:
+    import libretro
+    import libretro.drivers
+    import libretro.drivers.video
+    import libretro.drivers.video.opengl
+
+    assert libretro.ModernGlVideoDriver is ModernGlVideoDriver
+    assert libretro.drivers.ModernGlVideoDriver is ModernGlVideoDriver
+    assert libretro.drivers.video.ModernGlVideoDriver is ModernGlVideoDriver
+    assert libretro.drivers.video.opengl.ModernGlVideoDriver is ModernGlVideoDriver
+
+
+def test_opengl_loads_when_a_core_needs_it() -> None:
+    code = "\n".join(
+        [
+            "import sys",
+            "from libretro import DEFAULT_DRIVER_MAP, HardwareContext",
+            "assert not {'moderngl', 'OpenGL', 'moderngl_window'} & sys.modules.keys()",
+            "DEFAULT_DRIVER_MAP[HardwareContext.OPENGL_CORE]()",
+            "assert {'moderngl', 'OpenGL'} <= sys.modules.keys()",
+            "assert 'moderngl_window' not in sys.modules",  # Only windows need it
+        ]
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_libretro_imports_without_moderngl() -> None:
+    code = "\n".join(
+        [
+            "import sys",
+            "sys.modules['moderngl'] = None",  # Makes any import of moderngl raise ImportError
+            "import libretro",
+            "assert not hasattr(libretro, 'ModernGlVideoDriver')",
+            "assert libretro.HardwareContext.OPENGL_CORE not in libretro.DEFAULT_DRIVER_MAP",
+        ]
+    )
+    subprocess.run([sys.executable, "-c", code], check=True)

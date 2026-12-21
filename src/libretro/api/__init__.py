@@ -196,8 +196,10 @@ True
 from .alloc import *
 from .audio import *
 from .av import *
+from .calendar import *
 from .camera import *
 from .content import *
+from .decode import *
 from .disk import *
 from .environment import *
 from .input.analog import *
@@ -207,7 +209,9 @@ from .input.keyboard import *
 from .input.lightgun import *
 from .input.mouse import *
 from .input.pointer import *
+from .input.vr import *
 from .led import *
+from .link import *
 from .location import *
 from .log import *
 from .memory import *

@@ -17,6 +17,7 @@ from libretro.api.av import retro_game_geometry, retro_system_av_info
 from libretro.api.video import MemoryAccess, PixelFormat, Rotation, retro_framebuffer
 
 from ..driver import FrameBufferSpecial, Screenshot
+from ..views import VideoViewsMixin
 from .base import SoftwareVideoDriver
 
 
@@ -31,16 +32,18 @@ class FramebufferDimensions:
         return self.height * self.pitch
 
 
-class ArrayVideoDriver(SoftwareVideoDriver):
+class ArrayVideoDriver(VideoViewsMixin, SoftwareVideoDriver):
     """
     Video driver that stores frames in an :class:`~array.array`.
 
     Does not actually do any rendering,
     but supports taking screenshots of the framebuffer.
+    It accepts views but shows the packed frame.
     """
 
     def __init__(self):
         """Initialize the video driver."""
+        super().__init__()
         self._frame: array[int] | None = None
         self._pixel_format: PixelFormat = PixelFormat.RGB1555
         self._system_av_info: retro_system_av_info | None = None

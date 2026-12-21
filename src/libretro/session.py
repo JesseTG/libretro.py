@@ -1208,11 +1208,18 @@ class Session(
             # to avoid calling side effects twice on the same driver.
             self._audio.system_av_info = self._system_av_info
 
+        if self._camera is not None and (initialized := self._camera.initialized):
+            # RetroArch initializes its camera driver once content is loaded
+            initialized()
+            self._raise_pending_exceptions("retro_camera_callback.initialized")
+
         return self
 
     def __exit__(self, exc_type: type[Exception], exc_val: Exception, exc_tb: TracebackType):
         """
         Unload the game and deinitialize the core, propagating exceptions unless the core shut down.
+
+        If the core leaves its camera on, this stops it and issues a warning.
 
         :return: :obj:`True` if a :class:`.CoreShutDownException` should be suppressed.
         """
@@ -1232,6 +1239,10 @@ class Session(
             self._core.unload_game()
             self._raise_pending_exceptions("retro_unload_game")
 
+            if self._camera is not None and (deinitialized := self._camera.deinitialized):
+                deinitialized()
+                self._raise_pending_exceptions("retro_camera_callback.deinitialized")
+
         self._core.deinit()
         self._raise_pending_exceptions("retro_deinit")
 
@@ -1248,8 +1259,19 @@ class Session(
             except Exception as e:
                 warnings.warn(f"Couldn't tear down the hardware rendering context: {e}")
 
+        # Checked after retro_deinit, since a core may stop its camera there
+        camera_left_on = False
+        if self._camera is not None and self._camera.started:
+            self._camera.stop()
+            camera_left_on = True
+
         del self._core
         self._is_exited = True
+
+        if camera_left_on:
+            # Warn last, so a test that turns warnings into errors skips no cleanup
+            warnings.warn("The core didn't stop its camera, so the session stopped it")
+
         return isinstance(exc_val, CoreShutDownException)
         # Returning True from a context manager suppresses the exception
         # and continues from the end of the `with` block.
@@ -1446,7 +1468,10 @@ class Session(
             # or if throttle_state is set, use that to determine the time elapsed
 
         # TODO: self._environment.audio.report_buffer_status()
-        # TODO: self._environment.camera.poll() (see runloop_iterate in runloop.c, lion)
+        if self._camera is not None and self._camera.started:
+            # Like runloop_iterate in RetroArch's runloop.c
+            self._camera.poll()
+
         # TODO: Ensure that input is not polled more than once per frame
         self._core.run()
         self._raise_pending_exceptions("retro_run")

@@ -6,6 +6,7 @@ and available hardware resources.
 
 from collections.abc import Callable, Mapping, Set
 from copy import deepcopy
+from importlib.util import find_spec
 from types import MappingProxyType
 from typing import final, override
 from warnings import warn
@@ -18,14 +19,18 @@ from libretro.api.video import (
     MemoryAccess,
     PixelFormat,
     Rotation,
+    VideoViewsStatus,
     retro_framebuffer,
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface,
     retro_hw_render_interface,
+    retro_video_views,
 )
+from libretro.error import UnsupportedEnvCall
 
 from .driver import FrameBufferSpecial, Screenshot, UnsupportedContextError, VideoDriver
 from .software import ArrayVideoDriver
+from .views import VideoViewsDriver, VideoViewsMixin
 
 DriverMap = Mapping[HardwareContext, Callable[[], VideoDriver]]
 
@@ -34,17 +39,21 @@ _NEGOTIATION_CONTEXTS: dict[ContextNegotiationInterfaceType, HardwareContext] = 
     ContextNegotiationInterfaceType.VULKAN: HardwareContext.VULKAN,
 }
 
+
+def _new_moderngl_video_driver() -> VideoDriver:
+    # Imported here so that moderngl and PyOpenGL load only when a core asks for OpenGL
+    from .opengl.moderngl import ModernGlVideoDriver
+
+    return ModernGlVideoDriver()
+
+
 _default_driver_map: dict[HardwareContext, Callable[[], VideoDriver]] = {
     HardwareContext.NONE: ArrayVideoDriver
 }
 
-try:
-    from libretro.drivers.video.opengl import ModernGlVideoDriver
-
-    _default_driver_map[HardwareContext.OPENGL_CORE] = ModernGlVideoDriver
-    _default_driver_map[HardwareContext.OPENGL] = ModernGlVideoDriver
-except ImportError:
-    ModernGlVideoDriver = None
+if find_spec("moderngl") and find_spec("OpenGL"):  # Finds them without importing them
+    _default_driver_map[HardwareContext.OPENGL_CORE] = _new_moderngl_video_driver
+    _default_driver_map[HardwareContext.OPENGL] = _new_moderngl_video_driver
 
 try:
     from libretro.drivers.video.vulkan import VulkanVideoDriver
@@ -63,7 +72,10 @@ They are as follows:
     Always available and mapped to :class:`.ArrayVideoDriver`.
 
 :attr:`~.HardwareContext.OPENGL_CORE`, :attr:`~.HardwareContext.OPENGL`
-    Mapped to :class:`.ModernGlVideoDriver` if :py:mod:`moderngl` is installed, absent if not.
+    Mapped to a function that returns a new :class:`.ModernGlVideoDriver`
+    if :py:mod:`moderngl` and PyOpenGL are installed, absent if not.
+    The function imports them on its first call,
+    so cores that don't use OpenGL never load them.
 
 :attr:`~.HardwareContext.VULKAN`
     Mapped to :class:`~libretro.drivers.video.vulkan.driver.VulkanVideoDriver`
@@ -75,13 +87,17 @@ They are as follows:
 
 
 @final
-class MultiVideoDriver(VideoDriver):
+class MultiVideoDriver(VideoViewsMixin):
     """
     A video driver that delegates to one of several possible :class:`.VideoDriver` s,
     depending on what the core or frontend requests.
 
     This class is useful for a :class:`.Core` that supports multiple graphics APIs,
     especially if it can switch between them at runtime.
+
+    It keeps the views status and map itself,
+    so that a core can use them before any driver exists.
+    It hands both to the active driver if that driver is a :class:`.VideoViewsDriver`.
     """
 
     def __init__(
@@ -102,6 +118,7 @@ class MultiVideoDriver(VideoDriver):
         :raises TypeError: If any parameter is not consistent with its documented types.
         :raises ValueError: If ``drivers`` doesn't contain an entry for both ``preferred`` and :attr:`.HardwareContext.NONE`.
         """
+        super().__init__()
         if not isinstance(drivers, Mapping):
             raise TypeError(
                 f"Expected drivers to be a Mapping[HardwareContext, () -> VideoDriver], got {type(drivers).__name__}"
@@ -167,6 +184,10 @@ class MultiVideoDriver(VideoDriver):
         its :attr:`~.VideoDriver.pixel_format`, :attr:`~.VideoDriver.system_av_info`,
         :attr:`~.VideoDriver.rotation`, and :attr:`~.VideoDriver.shared_context`
         are set to the values used by the existing driver (if any) where supported.
+        If it's a :class:`.VideoViewsDriver`,
+        its :attr:`~.VideoViewsDriver.view_status` and :attr:`~.VideoViewsDriver.views`
+        are set to this driver's;
+        if it refuses the map, this driver drops it too.
 
         .. note::
 
@@ -215,6 +236,13 @@ class MultiVideoDriver(VideoDriver):
                 driver.shared_context = shared
             except NotImplementedError:
                 self._shared_context = False
+
+            if isinstance(driver, VideoViewsDriver):
+                driver.view_status = self._view_status
+                try:
+                    driver.views = self._views
+                except UnsupportedEnvCall:
+                    self._views = None  # The core's next map replaces it
 
             old_driver = self._current
             self._current = driver
@@ -488,6 +516,43 @@ class MultiVideoDriver(VideoDriver):
     @override
     def screenshot(self, prerotate: bool = True) -> Screenshot | None:
         return self._current.screenshot(prerotate) if self._current else None
+
+    @property
+    @override
+    def view_status(self) -> VideoViewsStatus | None:
+        return self._view_status
+
+    @view_status.setter
+    @override
+    def view_status(self, status: VideoViewsStatus | None) -> None:
+        if status is not None and not isinstance(status, VideoViewsStatus):
+            raise TypeError(f"Expected a VideoViewsStatus or None, got {type(status).__name__}")
+
+        self._view_status = status
+
+        if isinstance(self._current, VideoViewsDriver):
+            self._current.view_status = status
+
+    @property
+    @override
+    def views(self) -> retro_video_views | None:
+        return deepcopy(self._views)
+
+    @views.setter
+    @override
+    def views(self, views: retro_video_views | None) -> None:
+        if views is not None:
+            if not isinstance(views, retro_video_views):
+                raise TypeError(
+                    f"Expected a retro_video_views or None, got {type(views).__name__}"
+                )
+
+            self._check_views(views)
+
+        if isinstance(self._current, VideoViewsDriver):
+            self._current.views = views  # Can refuse it too
+
+        self._store_views(views)
 
 
 __all__ = [

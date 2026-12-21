@@ -55,8 +55,7 @@ function(add_sample_core)
     )
 
     if(APPLE)
-        # MODULE libraries default to ".so" on macOS,
-        # but frontends (and libretro.samples._loader) expect ".dylib"
+        # CMake names macOS modules *.so, but frontends (libretro.samples included) look for *.dylib
         set_target_properties(${SC_NAME} PROPERTIES SUFFIX ".dylib")
     endif()
 

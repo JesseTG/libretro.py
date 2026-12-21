@@ -196,6 +196,19 @@ def _raw(handle: CData | None) -> int:
     return int(ffi.cast("uintptr_t", handle))
 
 
+def _decode_names(names: TypedPointer[c_char_p], count: int) -> list[str]:
+    """Decode a create-info struct's layer or extension names."""
+    decoded: list[str] = []
+    for i in range(count):
+        name = names[i]
+        if name is None:
+            raise ValueError(f"Name {i} of {count} is NULL")
+
+        decoded.append(name.decode())
+
+    return decoded
+
+
 def _load_loader() -> ctypes.CDLL:
     for name in _LOADER_NAMES:
         try:
@@ -883,13 +896,10 @@ class VulkanVideoDriver(VideoDriver):
                     return 0
 
                 info = ctypes.cast(create_info_ptr, TypedPointer[_VkInstanceCreateInfo])[0]
-                extensions = [
-                    info.ppEnabledExtensionNames[i].decode()
-                    for i in range(info.enabledExtensionCount)
-                ]
-                layers = [
-                    info.ppEnabledLayerNames[i].decode() for i in range(info.enabledLayerCount)
-                ]
+                extensions = _decode_names(
+                    info.ppEnabledExtensionNames, info.enabledExtensionCount
+                )
+                layers = _decode_names(info.ppEnabledLayerNames, info.enabledLayerCount)
                 wanted, wanted_flags = _wanted_instance_extensions(available)
                 extensions.extend(ext for ext in wanted if ext not in extensions)
                 flags = info.flags | wanted_flags
@@ -1026,19 +1036,16 @@ class VulkanVideoDriver(VideoDriver):
                     return 0
 
                 info = ctypes.cast(create_info_ptr, TypedPointer[_VkDeviceCreateInfo])[0]
-                extensions = [
-                    info.ppEnabledExtensionNames[i].decode()
-                    for i in range(info.enabledExtensionCount)
-                ]
+                extensions = _decode_names(
+                    info.ppEnabledExtensionNames, info.enabledExtensionCount
+                )
                 if (
                     vk.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME in device_extensions
                     and vk.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME not in extensions
                 ):
                     extensions.append(vk.VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME)
 
-                layers = [
-                    info.ppEnabledLayerNames[i].decode() for i in range(info.enabledLayerCount)
-                ]
+                layers = _decode_names(info.ppEnabledLayerNames, info.enabledLayerCount)
                 create_info = vk.VkDeviceCreateInfo(
                     pNext=ffi.cast("void *", info.pNext or 0),
                     flags=info.flags,

@@ -35,12 +35,15 @@ docs = [
     'sphinx-copybutton == 0.5.2',
 
     # Need this fix for https://github.com/click-contrib/sphinx-click/issues/159
-    "sphinx-click@git+https://github.com/dionhaefner/sphinx-click#egg=82fed75",
+    "sphinx-click @ git+https://github.com/dionhaefner/sphinx-click@82fed753df074bb956e87b75abec027f177852ed",
     'furo == 2025.12.19',
 
     # Need to use this commit because the most recent release
     # is old and won't work with our version of Sphinx
-    'sphinxcontrib-prettyspecialmethods@git+https://github.com/sphinx-contrib/prettyspecialmethods#egg=38fb1b',
+    'sphinxcontrib-prettyspecialmethods @ git+https://github.com/sphinx-contrib/prettyspecialmethods@38fb1b784aa4a636d670f098dc5a6abf2de18c94',
+    # prettyspecialmethods imports pkg_resources,
+    # which setuptools 80.9 started warning about and 82 removed
+    'setuptools < 80.9',
     'sphinx-autodoc-typehints == 3.10.2',
 ]
 # Alias for "docs" because I'd always mix them up
@@ -49,12 +52,12 @@ build = ['build == 1.4.2', 'twine == 6.2.0', 'pre-commit == 3.7.*']
 lint = ['pyright == 1.1.*', "ruff == 0.15.*"]
 test = [
     "pytest == 9.0.3",
-    "pytest-xdist == 3.8.0",
-    "pytest-isolated == 0.4.4",
-    "Pillow == 12.2.0",
-    "numpy == 2.4.6",
+    "pytest-isolated == 0.7.0",
+    "Pillow == 13.0.0",
+    "numpy == 2.5.5",
     "hypothesis == 6.152.9",
     "pytest_assert_type == 0.1.5",
+    "pytest-github-actions-annotate-failures == 0.4.3",
 ]
 dev = [
     { include-group = "docs" },
@@ -68,8 +71,9 @@ dev = [
 cli = ['typer == 0.25.1']
 opengl = ['moderngl[headless] >= 5.12', 'PyOpenGL == 3.1.*']
 opengl-window = ['moderngl-window == 3.*', "libretro.py[opengl]"]
+pillow = ['Pillow >= 10.1']
 vulkan = ['vulkan == 1.3.*']
-all = ["libretro.py[cli,opengl,opengl-window,vulkan]"]
+all = ["libretro.py[cli,opengl,opengl-window,pillow,vulkan]"]
 
 [project.urls]
 Homepage = "https://github.com/JesseTG/libretro.py"
@@ -113,7 +117,9 @@ wheel.cmake = false
 [tool.cibuildwheel]
 test-groups = ["test"]
 test-extras = ["all"]
-test-command = "pytest {project}"
+# Collecting the doctests imports libretro from src.
+# A separate run lets the tests import the installed wheel.
+test-command = ["pytest {project}/tests", "pytest {project}/src"]
 
 [tool.ruff]
 line-length = 99
@@ -170,7 +176,8 @@ markers = [
     "vulkan: requires the libretro.py[vulkan] extra and a working Vulkan installation",
     "slow: long-running; excluded from PR CI by default",
 ]
-required_plugins = ["pytest-assert-type", "hypothesis", "pytest-isolated"]
+required_plugins = ["pytest-assert-type", "hypothesis", "pytest-isolated >= 0.7"]
+isolated_numprocesses = "auto"
 norecursedirs = [
     "_darcs",
     ".*",

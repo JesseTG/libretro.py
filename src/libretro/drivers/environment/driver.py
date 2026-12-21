@@ -37,8 +37,6 @@ from libretro.api import (
     retro_game_geometry,
     retro_game_info_ext,
     retro_get_proc_address_interface,
-    retro_hdr_expand_gamut,
-    retro_hdr_output_mode,
     retro_hw_context_type,
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface,
@@ -68,6 +66,7 @@ from libretro.api import (
     retro_variable,
     retro_vfs_authorized_locations,
     retro_vfs_interface_info,
+    retro_video_views,
 )
 from libretro.api.input import Port
 from libretro.ctypes import TypedPointer, c_void_ptr
@@ -468,24 +467,15 @@ class EnvironmentDriver(Protocol):
     def _get_memory_status(self, status: TypedPointer[retro_memory_status]) -> bool:
         return False
 
-    def _get_screen_10bpc_capable(self, capable: TypedPointer[c_bool]) -> bool:
-        return False
-
-    def _get_hdr_paper_white_nits(self, nits: TypedPointer[c_float]) -> bool:
-        return False
-
-    def _get_hdr_expand_gamut(self, gamut: TypedPointer[retro_hdr_expand_gamut]) -> bool:
-        return False
-
-    def _get_hdr_output_mode(self, mode: TypedPointer[retro_hdr_output_mode]) -> bool:
-        return False
-
-    def _get_hdr_max_nits(self, nits: TypedPointer[c_float]) -> bool:
-        return False
-
     def _get_vfs_authorized_locations(
         self, locations: TypedPointer[retro_vfs_authorized_locations]
     ) -> bool:
+        return False
+
+    def _set_video_views(self, views: TypedPointer[retro_video_views]) -> bool:
+        return False
+
+    def _get_video_views_status(self, status: TypedPointer[c_uint]) -> bool:
         return False
 
     # ruff: enable[ARG002]

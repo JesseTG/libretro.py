@@ -14,6 +14,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added bindings for everything `libretro.h` gained
+  up to RetroArch commit `0260cee82e` (2026-12-15).
+- Added `EnvironmentCall`s 94 to 109
+  (`GET_AUDIO_SAMPLE_BATCH_MULTI` through `GET_LINK_INTERFACE`)
+  and `SET_SERIALIZATION_QUIRKS_2`.
+- Added `libretro.api.link` for link cables, infrared and radio between consoles.
+- Added `libretro.api.decode` for video decoding.
+- Added `libretro.api.calendar` for the calendar time interface.
+  `retro_calendar_zone` is a `datetime.tzinfo`,
+  and `retro_calendar_time.datetime` converts a reading to an aware `datetime`.
+- Added `libretro.api.video.upscaler` for hardware upscalers.
+- Added `libretro.api.video.vr` and `libretro.api.input.vr`
+  for VR frame state, head poses, controller poses and hand tracking.
+- Added `libretro.api.video.views` for per-view rendering,
+  and for naming, arranging and layering a core's screens.
+- Added `retro_audio_sample_multi_callback`, `AudioLayout` and `AudioSpeaker`
+  for multichannel audio.
+- Added `retro_savestate_lifetime`, `ExecutionPhase`
+  and `SavestateContext.SAME_INSTANCE_MANAGED`.
+- Added `RETRO_SENSOR_INDEX`, `RETRO_SENSOR_BASE` and `RETRO_SENSOR_SUBDEVICE`
+  for sensor sub-device IDs.
+- Added planar camera frames:
+  `retro_camera_planar_frame`, `CameraCapabilities.PLANAR`,
+  `CameraPlanarFlags` and `retro_camera_callback.frame_planar`.
+- Added the 17 functions of VFS versions 5 to 7 to `retro_vfs_interface`,
+  and the types they use.
+- Added `PixelFormat.SCRGB_RGBA16F`, `retro_hdr_metadata` and `retro_display_metadata`.
+- Added `retro_hw_shared_context_interface`,
+  `HardwareContext.RSX`, `HardwareContext.DEKO3D`,
+  `HardwareRenderInterfaceType.RSX`, `HardwareRenderInterfaceType.DEKO3D`,
+  `ContextNegotiationInterfaceType.D3D11` and `ContextNegotiationInterfaceType.D3D12`.
+- Added `InputDevice.TOUCHPAD` and `InputDeviceFlag.TOUCHPAD`.
+- Added `RawFramebufferCameraDriver`, `OpenGlCameraDriver` and `PlanarCameraDriver`,
+  one protocol for each way a camera driver can deliver frames.
+- Added `CameraDriver.started`.
+- Added `VideoViewsDriver`, a protocol for video drivers
+  that answer `SET_VIDEO_VIEWS` and `GET_VIDEO_VIEWS_STATUS`
+  through its `views` and `view_status` properties.
+  `view_status` is `None` by default, which refuses both calls.
+- Added `VideoViewsMixin`, which implements `VideoViewsDriver`
+  and refuses maps that break the rules in `libretro.h`.
+  `ArrayVideoDriver`, `ModernGlVideoDriver` and `MultiVideoDriver` now use it.
+  They keep the map but still show the packed frame.
+- Added `PillowCameraDriver`,
+  which shows a core an iterable of `PillowCameraFrame`s:
+  Pillow images, raw XRGB8888 buffers or planar frames.
+  It needs the new `pillow` extra.
+- Added the `camera_test` and `video_views_test` sample cores.
 - Added `VulkanVideoDriver`, a headless Vulkan video driver
   implementing the full `retro_hw_render_interface_vulkan` (version 5)
   and the Vulkan context negotiation interface,
@@ -37,14 +85,70 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which lets each driver report the negotiation interface version it supports;
   `VulkanVideoDriver` accepts a `negotiation_version` argument
   so cores can be tested against the version 1 negotiation interface.
+- Added Python 3.15 and its free-threaded build to the CI pipeline.
+  _All future pull requests must pass type-checking and tests on 3.15._
+- Added Windows ARM64 wheels.
+  ([#26](https://github.com/JesseTG/libretro.py/issues/26), [#27](https://github.com/JesseTG/libretro.py/issues/27))
+  Thanks to [@henryiii](https://github.com/henryiii) for reporting these!
+
+### Changed
+
+- `EnvironmentCall.SET_SERIALIZATION_QUIRKS` is now 44, as in `libretro.h`.
+  The legacy ID 87 is `SET_SERIALIZATION_QUIRKS_2`.
+- `InputDeviceFlag.ALL` now includes `InputDeviceFlag.TOUCHPAD`.
+  `PortState[InputDevice.TOUCHPAD]` is `None`,
+  so `IterableInputDriver` reads 0 for touchpads.
+- `HdrExpandGamut` and `HdrOutputMode` now type
+  `retro_hdr_metadata.expand_gamut` and `retro_hdr_metadata.output_mode`.
+- `retro_vfs_interface` and `retro_camera_callback` have new trailing fields,
+  so their sizes changed.
+- Moved `CameraDriver.frame_raw_framebuffer` to `RawFramebufferCameraDriver`
+  and `CameraDriver.frame_opengl_texture` to `OpenGlCameraDriver`.
+- `CompositeEnvironmentDriver` now gives a camera driver
+  only the frame callbacks that the core asked for in `retro_camera_callback.caps`.
+- `Session` now polls the camera before each frame while the core has it on,
+  and calls the core's `initialized` and `deinitialized` camera callbacks.
+  If the core leaves its camera on, `Session` stops it and issues a warning.
+- The sample cores now build against libretro-common `0dba360487`.
+- `import libretro` no longer imports `moderngl`, PyOpenGL or `moderngl_window`,
+  which roughly halves its import time.
+  `ModernGlVideoDriver` imports `moderngl` and PyOpenGL on first access,
+  and `moderngl_window` only when given a `window`.
+  `DEFAULT_DRIVER_MAP` now maps OpenGL contexts to a function
+  that imports `ModernGlVideoDriver` and returns a new one.
+- `ModernGlVideoDriver.context` no longer has `gc_mode` set to `"auto"`.
+  Objects created through it now last until they or the context are released,
+  instead of being released from whichever context is current when they're collected.
+
+### Removed
+
+- Removed `EnvironmentCall.SET_SERIALIZATION_QUIRKS_V1`,
+  `GET_SCREEN_10BPC_CAPABLE`, `GET_HDR_PAPER_WHITE_NITS`,
+  `GET_HDR_EXPAND_GAMUT`, `GET_HDR_OUTPUT_MODE` and `GET_HDR_MAX_NITS`,
+  along with `retro_hdr_expand_gamut`, `retro_hdr_output_mode`
+  and the environment drivers' handlers for these calls.
+  `libretro.h` no longer has them
+  (the first is now the same call as `SET_SERIALIZATION_QUIRKS`).
 
 ### Fixed
 
+- Fixed `EnvironmentCall.SET_NETPACKET_INTERFACE` being 76 instead of 78.
+- Fixed `EnvironmentCall.GET_CAMERA_INTERFACE` raising `TypeError`
+  with any camera driver.
+- Fixed camera callbacks changing
+  when the core reused the memory of the `retro_camera_callback` it registered.
+- Fixed `CameraDriver.caps` never being set.
 - Fixed `CompositeEnvironmentDriver.video_refresh` raising `TypeError`
   when a core duped a frame by passing `NULL` to `retro_video_refresh_t`.
   `ctypes` reports a NULL `c_void_p`'s `value` as `None` rather than `0`,
   so the frame-dupe branch was unreachable
   and every dupe fell through to the error case.
+- Fixed `StandardContentDriver` rejecting content
+  whose extension differs in case from the core's `valid_extensions`,
+  such as `GAME.SFC` for a core that lists `sfc`.
+  RetroArch matches extensions without regard to case,
+  and so do `StandardContentDriver`, `ContentInfoOverrides`,
+  and `retro_subsystem_info.by_extension` now.
 - Fixed `ArrayVideoDriver` taking a third of a second
   to allocate a frame buffer for a 1920 x 1080 XRGB8888 frame.
   It filled the buffer one byte at a time in Python,
@@ -53,11 +157,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed `ArrayVideoDriver` discarding the first frame
   passed to `refresh` before any call to `reinit`;
   it allocated the frame buffer without copying the frame into it.
+- Fixed `copy.deepcopy` raising `TypeError`
+  for a `retro_game_info`, `retro_game_info_ext` or `retro_framebuffer`
+  whose `data` isn't `NULL`.
+- Fixed building libretro.py with MSVC producing no sample cores at all.
+  The OpenGL cores need `GL/glext.h`, which the Windows SDK lacks,
+  so they failed the CMake build and the wheel fell back to having no cores;
+  MSVC builds now skip just the OpenGL cores.
+  ([#26](https://github.com/JesseTG/libretro.py/issues/26))
+- Fixed `libretro.samples` not finding any sample core on macOS.
+  The macOS wheels named them `*_libretro.so`
+  instead of the `*_libretro.dylib` that libretro frontends expect.
+- Fixed `TypedArray` typing elements as `ctypes` objects
+  when they're Python values at runtime;
+  `arr[0]` on a `TypedArray[c_uint32]` is now an `int`, not a `c_uint32`.
+  This applies to integer, floating-point,
+  `c_bool`, `c_char`, `c_char_p` and `c_void_p` arrays.
+  `c_char_p` and `c_void_p` elements are `bytes | None` and `int | None`,
+  since `NULL` reads as `None`.
+  Code that called `.value` on any of these elements
+  now fails type-checking, as it always failed at runtime.
+- Fixed type errors when slicing or slice-assigning
+  a `TypedArray` of pointers and some other types,
+  and when assigning plain Python values, as in `arr[0] = 5`.
+- Fixed `TypedPointer` item assignment type-checking values that `ctypes` rejects,
+  such as `p[0] = 1.5` on an integer pointer.
+  It now also accepts `None` for string and pointer elements.
+- Fixed `TypedPointer[c_char_p]` typing its elements as `bytes`;
+  they're `bytes | None`, since `NULL` reads as `None`.
+  A `TypedPointer` to `c_char`, `c_void_p` or any other type
+  can now be indexed and assigned to without a type error.
+- Fixed `CIntArg`, `CFloatArg` and `CStringArg` type-checking arguments that `ctypes` rejects,
+  such as a `float` for an integer parameter,
+  a `c_float` for a `c_double` parameter,
+  or a `c_char` for a `char *` parameter.
+  `CIntArg` and `CFloatArg` now also accept any object with `__index__`, as `ctypes` does.
+  `CStringArg` now also accepts a `c_char` array or pointer,
+  such as a `create_string_buffer` result.
+- Fixed `TypedArray` and `TypedPointer` item assignment,
+  and the constructors of `retro_memory_map` and other structs,
+  type-checking objects with `_as_parameter_`.
+  `ctypes` only reads `_as_parameter_` for function arguments;
+  elsewhere it raises `TypeError`, or for `c_bool` stores the object's truthiness.
+- Fixed `EnvironmentCall.GET_PERF_INTERFACE` raising `TypeError`
+  with any performance driver.
+- Fixed a location driver's `initialized` and `deinitialized` callbacks changing
+  when the core reused the memory of the `retro_location_callback` it registered.
+- Fixed garbage-collecting a `ModernGlVideoDriver`
+  deleting OpenGL objects from whichever context was current
+  and then leaving no context current,
+  which broke or hung any other `ModernGlVideoDriver` in the same process.
+- Fixed `ModernGlVideoDriver.__del__` raising `AttributeError`
+  for a driver whose `__init__` raised.
 - Fixed `RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE` writing the interface struct
   by value instead of writing a pointer to it.
-- Fixed `RETRO_ENVIRONMENT_GET_PERF_INTERFACE` crashing
-  by passing bound methods instead of function-pointer instances
-  to the `retro_perf_callback` struct (affected e.g. Beetle PSX HW).
 - Fixed VFS file opens failing for the `WRITE | UPDATE_EXISTING` access mode
   (affected e.g. Flycast).
 - The VFS `seek` handler now returns 0 on success instead of the new position.
@@ -68,8 +221,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   making every file appear empty under a spec-conforming frontend).
 - Fixed core options without an explicit default value tripping an assertion;
   libretro.h treats the first value as the default (affected e.g. Mupen64Plus-Next).
-- Sample cores now build with the `.dylib` suffix on macOS,
-  matching what `libretro.samples` expects to load.
 - Added `VideoDriver.destroy_hw_context()`,
   which calls the core's `context_destroy` without releasing
   the driver's own graphics resources.

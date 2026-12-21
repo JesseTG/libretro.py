@@ -35,6 +35,42 @@ RETRO_SENSOR_GYROSCOPE_Y = 4
 RETRO_SENSOR_GYROSCOPE_Z = 5
 RETRO_SENSOR_ILLUMINANCE = 6
 
+RETRO_SENSOR_INDEX_SHIFT = 8
+RETRO_SENSOR_INDEX_MASK = (1 << RETRO_SENSOR_INDEX_SHIFT) - 1
+
+
+def RETRO_SENSOR_INDEX(id: int) -> int:
+    """
+    Return the sub-device index encoded in a sensor ID or action.
+
+    Index 0 is the controller itself.
+    Index 1 is the part held in the left hand:
+    a Wii Remote's Nunchuk, or the left Joy-Con of a pair held as one controller.
+    """
+    return id >> RETRO_SENSOR_INDEX_SHIFT
+
+
+def RETRO_SENSOR_BASE(id: int) -> int:
+    """Return a sensor ID or action without its sub-device index."""
+    return id & RETRO_SENSOR_INDEX_MASK
+
+
+def RETRO_SENSOR_SUBDEVICE(index: int, id: int) -> int:
+    """
+    Address a sensor ID or action on one sub-device of a port.
+
+    A core learns whether the frontend has a sub-device's sensor
+    from the enable action returning :obj:`True`;
+    a reading of 0 says nothing.
+
+    >>> from libretro.api import RETRO_SENSOR_SUBDEVICE, Sensor
+    >>> RETRO_SENSOR_SUBDEVICE(0, Sensor.GYROSCOPE_X) == Sensor.GYROSCOPE_X
+    True
+    >>> RETRO_SENSOR_SUBDEVICE(1, Sensor.GYROSCOPE_X)
+    259
+    """
+    return (index << RETRO_SENSOR_INDEX_SHIFT) | id
+
 
 retro_set_sensor_state_t = TypedFunctionPointer[
     c_bool, [CIntArg[c_uint], CIntArg[retro_sensor_action], CIntArg[c_uint]]
@@ -278,4 +314,7 @@ __all__ = [
     "SensorType",
     "Sensor",
     "retro_sensor_action",
+    "RETRO_SENSOR_INDEX",
+    "RETRO_SENSOR_BASE",
+    "RETRO_SENSOR_SUBDEVICE",
 ]

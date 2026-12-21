@@ -7,6 +7,8 @@ However, any type can be used in place of a driver
 so long as it implements the necessary methods.
 """
 
+import typing as _typing
+
 from .audio import *
 from .camera import *
 from .content import *
@@ -30,3 +32,15 @@ from .timing import *
 from .user import *
 from .vfs import *
 from .video import *
+
+if not _typing.TYPE_CHECKING:
+    # Star imports skip video's lazy names, so forward them
+
+    def __getattr__(name: str):
+        """Import :class:`.ModernGlVideoDriver` on first access."""
+        if name == "ModernGlVideoDriver":
+            from .video import opengl
+
+            return getattr(opengl, name)
+
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

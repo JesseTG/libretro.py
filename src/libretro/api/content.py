@@ -25,11 +25,12 @@ from ctypes import (
     c_size_t,
     c_ubyte,
     c_uint,
+    cast,
 )
 from dataclasses import dataclass
 from os import PathLike
 from types import MappingProxyType
-from typing import overload, override
+from typing import SupportsIndex, overload, override
 from zipfile import Path as ZipPath
 
 from libretro.api._utils import (
@@ -41,9 +42,6 @@ from libretro.api._utils import (
     mmap_file,
 )
 from libretro.ctypes import (
-    CBoolArg,
-    CIntArg,
-    CStringArg,
     TypedArray,
     TypedPointer,
     c_void_ptr,
@@ -223,9 +221,10 @@ class retro_game_info(Structure, NullPointerToNoneMixin):
         >>> addressof(info) == addressof(info2)
         False
         """
+        data = deepcopy_buffer(self.data, self.size)
         return retro_game_info(
             path=self.path,
-            data=deepcopy_buffer(self.data, self.size),
+            data=cast(data, c_void_ptr) if data else None,
             size=self.size,
             meta=self.meta,
         )
@@ -356,17 +355,17 @@ class retro_subsystem_rom_info(Structure, NullPointerToNoneMixin):
 
     def __init__(
         self,
-        desc: CStringArg | None = None,
-        valid_extensions: CStringArg | None = None,
-        need_fullpath: CBoolArg = False,
-        block_extract: CBoolArg = False,
-        required: CBoolArg = False,
+        desc: c_char_p | bytes | None = None,
+        valid_extensions: c_char_p | bytes | None = None,
+        need_fullpath: c_bool | bool = False,
+        block_extract: c_bool | bool = False,
+        required: c_bool | bool = False,
         memory: TypedPointer[retro_subsystem_memory_info]
         | TypedArray[retro_subsystem_memory_info]
         | Array[retro_subsystem_memory_info]
         | Sequence[retro_subsystem_memory_info]
         | None = None,
-        num_memory: CIntArg[c_uint] | None = None,
+        num_memory: c_uint | SupportsIndex | None = None,
     ):
         """
         Initialize a :class:`retro_subsystem_rom_info`.
@@ -627,14 +626,14 @@ class retro_subsystem_info(Structure, NullPointerToNoneMixin):
 
     def __init__(
         self,
-        desc: CStringArg | None = None,
-        ident: CStringArg | None = None,
+        desc: c_char_p | bytes | None = None,
+        ident: c_char_p | bytes | None = None,
         roms: TypedPointer[retro_subsystem_rom_info]
         | Array[retro_subsystem_rom_info]
         | Sequence[retro_subsystem_rom_info]
         | None = None,
-        num_roms: CIntArg[c_uint] | None = None,
-        id: CIntArg[c_uint] = 0,
+        num_roms: c_uint | SupportsIndex | None = None,
+        id: c_uint | SupportsIndex = 0,
     ):
         """
         Initialize a :class:`retro_subsystem_info`.
@@ -827,7 +826,7 @@ class retro_subsystem_info(Structure, NullPointerToNoneMixin):
 
     def by_extension(self, ext: str | bytes) -> retro_subsystem_rom_info:
         """
-        Return the ROM info for the given file extension.
+        Return the ROM info for the given file extension, ignoring case.
 
         :param ext: The file extension (with or without leading dot).
         :raises KeyError: If no ROM slot supports the extension.
@@ -840,9 +839,9 @@ class retro_subsystem_info(Structure, NullPointerToNoneMixin):
         ...     print('Not found')
         Not found
         """
-        ext = as_bytes(ext).removeprefix(b".")
+        ext = as_bytes(ext).removeprefix(b".").lower()
         for info in self:
-            if ext in info.extensions:
+            if any(e.lower() == ext for e in info.extensions):
                 return info
 
         raise KeyError(f"Subsystem ROM with extension {ext!r} not found")
@@ -1025,6 +1024,7 @@ class ContentInfoOverrides(Sequence[retro_system_content_info_override]):
     An indexed and extension-keyed collection of :class:`retro_system_content_info_override`.
 
     Supports lookup by integer index or by file extension.
+    Extension lookups ignore case, as RetroArch's do.
 
     >>> from libretro.api.content import ContentInfoOverrides
     >>> from libretro.api import retro_system_content_info_override
@@ -1060,9 +1060,10 @@ class ContentInfoOverrides(Sequence[retro_system_content_info_override]):
         overrides_by_ext: dict[bytes, retro_system_content_info_override] = {}
         for o in self._overrides:
             for e in o.get_extensions():
-                if e not in overrides_by_ext:
+                key = e.lower()
+                if key not in overrides_by_ext:
                     # If this isn't a duplicate override...
-                    overrides_by_ext[e] = o
+                    overrides_by_ext[key] = o
                     # If an extension is listed more than once in a RETRO_ENVIRONMENT_SET_CONTENT_INFO_OVERRIDE call,
                     # only the first occurrence is used.
 
@@ -1092,6 +1093,11 @@ class ContentInfoOverrides(Sequence[retro_system_content_info_override]):
         b'bin'
         >>> overrides[b'bin'].extensions
         b'bin'
+
+        Extensions are matched without regard to case:
+
+        >>> overrides['.BIN'].extensions
+        b'bin'
         """
         match item:
             case int() if -len(self) <= item < len(self):
@@ -1101,7 +1107,7 @@ class ContentInfoOverrides(Sequence[retro_system_content_info_override]):
             case slice() as s:
                 return self._overrides[s]
             case str() | bytes():
-                ext = as_bytes(item).removeprefix(b".")
+                ext = as_bytes(item).removeprefix(b".").lower()
                 if ext in self._overrides_by_ext:
                     return self._overrides_by_ext[ext]
 
@@ -1129,7 +1135,7 @@ class ContentInfoOverrides(Sequence[retro_system_content_info_override]):
         """
         match item:
             case str(ext) | bytes(ext):
-                return as_bytes(ext).removeprefix(b".") in self._overrides_by_ext
+                return as_bytes(ext).removeprefix(b".").lower() in self._overrides_by_ext
             case retro_system_content_info_override():
                 return item in self._overrides
             case _:
@@ -1287,6 +1293,7 @@ class retro_game_info_ext(Structure, NullPointerToNoneMixin):
         >>> copy.deepcopy(info).full_path
         b'/test.bin'
         """
+        data = deepcopy_buffer(self.data, self.size)
         return retro_game_info_ext(
             full_path=self.full_path,
             archive_path=self.archive_path,
@@ -1295,7 +1302,7 @@ class retro_game_info_ext(Structure, NullPointerToNoneMixin):
             name=self.name,
             ext=self.ext,
             meta=self.meta,
-            data=deepcopy_buffer(self.data, self.size),
+            data=cast(data, c_void_ptr) if data else None,
             size=self.size,
             file_in_archive=self.file_in_archive,
             persistent_data=self.persistent_data,

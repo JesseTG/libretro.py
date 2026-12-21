@@ -14,4 +14,7 @@ from .context import *
 from .frame import *
 from .negotiate import *
 from .render import *
+from .upscaler import *
+from .views import *
+from .vr import *
 from .vulkan import *

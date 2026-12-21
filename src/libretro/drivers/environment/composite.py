@@ -44,7 +44,12 @@ from libretro.api._utils import (
 )
 from libretro.ctypes import TypedFunctionPointer, TypedPointer, c_void_ptr
 from libretro.drivers.audio import AudioDriver
-from libretro.drivers.camera import CameraDriver
+from libretro.drivers.camera import (
+    CameraDriver,
+    OpenGlCameraDriver,
+    PlanarCameraDriver,
+    RawFramebufferCameraDriver,
+)
 from libretro.drivers.content import ContentDriver
 from libretro.drivers.input import InputDriver
 from libretro.drivers.led import LedDriver
@@ -62,7 +67,7 @@ from libretro.drivers.sensor import SensorDriver
 from libretro.drivers.timing import TimingDriver
 from libretro.drivers.user import UserDriver
 from libretro.drivers.vfs import FileSystemDriver
-from libretro.drivers.video import FrameBufferSpecial, VideoDriver
+from libretro.drivers.video import FrameBufferSpecial, VideoDriver, VideoViewsDriver
 from libretro.drivers.video.driver import UnsupportedContextError
 
 from .default import DefaultEnvironmentDriver
@@ -819,20 +824,39 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
 
         if not self._camera_callback:
             self._camera_callback = retro_camera_callback(
-                start=self._camera_start,
-                stop=self._camera_stop,
+                start=retro_camera_start_t(self._camera_start),
+                stop=retro_camera_stop_t(self._camera_stop),
             )
+            # So that even if the core registers again,
+            # its function pointers stay tied to non-GC'd callable objects
 
-        callback = interface[0]
-        self._camera.width = callback.width
-        self._camera.height = callback.height
-        self._camera.frame_raw_framebuffer = callback.frame_raw_framebuffer
-        self._camera.frame_opengl_texture = callback.frame_opengl_texture
-        self._camera.initialized = callback.initialized
-        self._camera.deinitialized = callback.deinitialized
+        # The core may reuse this memory once the call returns, so keep a copy.
+        # The copy skips frame_planar unless caps asks for it,
+        # since an older core's struct ends before that field.
+        callback = deepcopy(interface[0])
+        caps = CameraCapabilityFlags(callback.caps)
+        camera = self._camera
+        camera.caps = caps
+        camera.width = callback.width
+        camera.height = callback.height
+        camera.initialized = callback.initialized
+        camera.deinitialized = callback.deinitialized
 
-        callback.start = self._camera_callback.start
-        callback.stop = self._camera_callback.stop
+        # Pass on only the callbacks for frames the core asked for
+        if isinstance(camera, RawFramebufferCameraDriver):
+            raw = CameraCapabilityFlags.RAW_FRAMEBUFFER in caps
+            camera.frame_raw_framebuffer = callback.frame_raw_framebuffer if raw else None
+
+        if isinstance(camera, OpenGlCameraDriver):
+            opengl = CameraCapabilityFlags.OPENGL_TEXTURE in caps
+            camera.frame_opengl_texture = callback.frame_opengl_texture if opengl else None
+
+        if isinstance(camera, PlanarCameraDriver):
+            planar = CameraCapabilityFlags.PLANAR in caps
+            camera.frame_planar = callback.frame_planar if planar else None
+
+        interface[0].start = self._camera_callback.start
+        interface[0].stop = self._camera_callback.stop
 
         return True
 
@@ -963,8 +987,10 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
 
         location = interface[0]
 
-        self._location.initialized = location.initialized
-        self._location.deinitialized = location.deinitialized
+        # The core may reuse this memory once the call returns, so keep a copy
+        request = deepcopy(location)
+        self._location.initialized = request.initialized
+        self._location.deinitialized = request.deinitialized
 
         location.start = self._location_callback.start
         location.stop = self._location_callback.stop
@@ -2317,6 +2343,38 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
             )
 
         dir[0] = self._path.file_browser_start_dir
+        return True
+
+    @override
+    def _set_video_views(self, views: TypedPointer[retro_video_views]) -> bool:
+        video = self._video
+        if not isinstance(video, VideoViewsDriver) or video.view_status is None:
+            return False
+
+        if not views:
+            raise ValueError("RETRO_ENVIRONMENT_SET_VIDEO_VIEWS doesn't accept NULL")
+
+        sent = views[0]
+        video.views = sent  # Raises UnsupportedEnvCall for a refused map
+
+        # Outputs, set only for an accepted map: no headset, and no screen left out
+        sent.recommended_view_width = 0
+        sent.recommended_view_height = 0
+        if sent.flags & VideoViewsFlags.SCREENS and sent.screens_left_out:
+            sent.screens_left_out[0] = 0
+
+        return True
+
+    @override
+    def _get_video_views_status(self, status: TypedPointer[c_uint]) -> bool:
+        video = self._video
+        if not isinstance(video, VideoViewsDriver) or video.view_status is None:
+            return False
+
+        if not status:
+            raise ValueError("RETRO_ENVIRONMENT_GET_VIDEO_VIEWS_STATUS doesn't accept NULL")
+
+        status[0] = video.view_status
         return True
 
 

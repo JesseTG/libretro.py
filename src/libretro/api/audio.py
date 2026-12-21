@@ -16,6 +16,7 @@ or to be notified of audio buffer status changes.
 
 from ctypes import Structure, c_float, c_int16, c_size_t, c_uint
 from dataclasses import dataclass
+from enum import IntEnum, IntFlag
 
 from libretro.api._utils import NullPointerToNoneMixin
 from libretro.ctypes import CBoolArg, CIntArg, TypedFunctionPointer, TypedPointer
@@ -276,6 +277,222 @@ class retro_audio_buffer_status_callback(Structure, NullPointerToNoneMixin):
         return retro_audio_buffer_status_callback(callback=self.callback)
 
 
+RETRO_AUDIO_SPEAKER_FRONT_LEFT = 0x001
+RETRO_AUDIO_SPEAKER_FRONT_RIGHT = 0x002
+RETRO_AUDIO_SPEAKER_FRONT_CENTER = 0x004
+RETRO_AUDIO_SPEAKER_LOW_FREQUENCY = 0x008
+RETRO_AUDIO_SPEAKER_BACK_LEFT = 0x010
+RETRO_AUDIO_SPEAKER_BACK_RIGHT = 0x020
+RETRO_AUDIO_SPEAKER_FRONT_LEFT_OF_CENTER = 0x040
+RETRO_AUDIO_SPEAKER_FRONT_RIGHT_OF_CENTER = 0x080
+RETRO_AUDIO_SPEAKER_BACK_CENTER = 0x100
+RETRO_AUDIO_SPEAKER_SIDE_LEFT = 0x200
+RETRO_AUDIO_SPEAKER_SIDE_RIGHT = 0x400
+
+RETRO_AUDIO_LAYOUT_MONO = RETRO_AUDIO_SPEAKER_FRONT_CENTER
+RETRO_AUDIO_LAYOUT_STEREO = RETRO_AUDIO_SPEAKER_FRONT_LEFT | RETRO_AUDIO_SPEAKER_FRONT_RIGHT
+RETRO_AUDIO_LAYOUT_2_1 = RETRO_AUDIO_LAYOUT_STEREO | RETRO_AUDIO_SPEAKER_LOW_FREQUENCY
+RETRO_AUDIO_LAYOUT_QUAD = (
+    RETRO_AUDIO_LAYOUT_STEREO | RETRO_AUDIO_SPEAKER_BACK_LEFT | RETRO_AUDIO_SPEAKER_BACK_RIGHT
+)
+RETRO_AUDIO_LAYOUT_5_1 = (
+    RETRO_AUDIO_LAYOUT_QUAD | RETRO_AUDIO_SPEAKER_FRONT_CENTER | RETRO_AUDIO_SPEAKER_LOW_FREQUENCY
+)
+RETRO_AUDIO_LAYOUT_5_1_SIDE = (
+    RETRO_AUDIO_LAYOUT_STEREO
+    | RETRO_AUDIO_SPEAKER_FRONT_CENTER
+    | RETRO_AUDIO_SPEAKER_LOW_FREQUENCY
+    | RETRO_AUDIO_SPEAKER_SIDE_LEFT
+    | RETRO_AUDIO_SPEAKER_SIDE_RIGHT
+)
+RETRO_AUDIO_LAYOUT_7_1 = (
+    RETRO_AUDIO_LAYOUT_5_1 | RETRO_AUDIO_SPEAKER_SIDE_LEFT | RETRO_AUDIO_SPEAKER_SIDE_RIGHT
+)
+
+
+class AudioSpeaker(IntFlag):
+    """
+    Speaker positions.
+
+    A set of these is a channel layout.
+
+    Corresponds to the ``RETRO_AUDIO_SPEAKER_*`` constants in ``libretro.h``,
+    which have the values of the ``WAVEFORMATEXTENSIBLE`` channel mask.
+    """
+
+    FRONT_LEFT = RETRO_AUDIO_SPEAKER_FRONT_LEFT
+    """Front left."""
+
+    FRONT_RIGHT = RETRO_AUDIO_SPEAKER_FRONT_RIGHT
+    """Front right."""
+
+    FRONT_CENTER = RETRO_AUDIO_SPEAKER_FRONT_CENTER
+    """Front center."""
+
+    LOW_FREQUENCY = RETRO_AUDIO_SPEAKER_LOW_FREQUENCY
+    """Low-frequency effects (the subwoofer)."""
+
+    BACK_LEFT = RETRO_AUDIO_SPEAKER_BACK_LEFT
+    """Back left."""
+
+    BACK_RIGHT = RETRO_AUDIO_SPEAKER_BACK_RIGHT
+    """Back right."""
+
+    FRONT_LEFT_OF_CENTER = RETRO_AUDIO_SPEAKER_FRONT_LEFT_OF_CENTER
+    """Between front left and front center."""
+
+    FRONT_RIGHT_OF_CENTER = RETRO_AUDIO_SPEAKER_FRONT_RIGHT_OF_CENTER
+    """Between front center and front right."""
+
+    BACK_CENTER = RETRO_AUDIO_SPEAKER_BACK_CENTER
+    """Back center."""
+
+    SIDE_LEFT = RETRO_AUDIO_SPEAKER_SIDE_LEFT
+    """Side left."""
+
+    SIDE_RIGHT = RETRO_AUDIO_SPEAKER_SIDE_RIGHT
+    """Side right."""
+
+
+class AudioLayout(IntEnum):
+    """
+    The common channel layouts, as :class:`AudioSpeaker` masks.
+
+    Corresponds to the ``RETRO_AUDIO_LAYOUT_*`` constants in ``libretro.h``.
+    Samples are interleaved in ascending order of their speakers' bits.
+    """
+
+    MONO = RETRO_AUDIO_LAYOUT_MONO
+    """One front center speaker."""
+
+    STEREO = RETRO_AUDIO_LAYOUT_STEREO
+    """Front left and right."""
+
+    TWO_POINT_ONE = RETRO_AUDIO_LAYOUT_2_1
+    """Stereo plus low-frequency effects."""
+
+    QUAD = RETRO_AUDIO_LAYOUT_QUAD
+    """Stereo plus back left and right."""
+
+    FIVE_POINT_ONE = RETRO_AUDIO_LAYOUT_5_1
+    """5.1 with back speakers."""
+
+    FIVE_POINT_ONE_SIDE = RETRO_AUDIO_LAYOUT_5_1_SIDE
+    """5.1 with side speakers."""
+
+    SEVEN_POINT_ONE = RETRO_AUDIO_LAYOUT_7_1
+    """5.1 plus side left and right."""
+
+    @property
+    def channels(self) -> int:
+        """
+        The number of samples in each frame of this layout.
+
+        >>> from libretro.api import AudioLayout
+        >>> AudioLayout.FIVE_POINT_ONE.channels
+        6
+        """
+        return self.value.bit_count()
+
+    @property
+    def speakers(self) -> AudioSpeaker:
+        """
+        The speakers of this layout.
+
+        >>> from libretro.api import AudioLayout, AudioSpeaker
+        >>> AudioSpeaker.LOW_FREQUENCY in AudioLayout.STEREO.speakers
+        False
+        """
+        return AudioSpeaker(self.value)
+
+
+retro_audio_sample_batch_multi_int16_t = TypedFunctionPointer[
+    c_size_t,
+    [TypedPointer[c_int16], CIntArg[c_size_t], CIntArg[c_uint], CIntArg[c_uint]],
+]
+"""
+Render multiple audio frames of a multi-channel layout.
+
+Registered by the :term:`frontend` and called by the :term:`core`,
+but only after :attr:`.EnvironmentCall.GET_AUDIO_SAMPLE_BATCH_MULTI` reports success.
+
+:param data: Interleaved signed 16-bit frames,
+    one sample per speaker in ascending order of the speakers' bits.
+:param frames: Number of frames in ``data``.
+:param channels: Samples per frame; the number of bits set in ``layout``.
+:param layout: :class:`AudioSpeaker` mask, usually an :class:`AudioLayout`.
+:return: The number of frames processed;
+    0 for a layout the frontend doesn't take (an unknown bit, or more than 8 channels).
+
+Corresponds to :c:type:`retro_audio_sample_batch_multi_int16_t` in ``libretro.h``.
+"""
+
+retro_audio_sample_batch_multi_float_t = TypedFunctionPointer[
+    c_size_t,
+    [TypedPointer[c_float], CIntArg[c_size_t], CIntArg[c_uint], CIntArg[c_uint]],
+]
+"""
+The floating-point counterpart of :data:`retro_audio_sample_batch_multi_int16_t`.
+
+Registered by the :term:`frontend` and called by the :term:`core`,
+but only when :attr:`.EnvironmentCall.GET_AUDIO_SAMPLE_BATCH_FLOAT` also reports success.
+
+:param data: Interleaved frames, each sample in the range ``[-1.0, 1.0]``.
+:param frames: Number of frames in ``data``.
+:param channels: Samples per frame; the number of bits set in ``layout``.
+:param layout: :class:`AudioSpeaker` mask.
+:return: The number of frames processed; 0 for a layout the frontend doesn't take.
+
+Corresponds to :c:type:`retro_audio_sample_batch_multi_float_t` in ``libretro.h``.
+"""
+
+
+@dataclass(init=False, slots=True)
+class retro_audio_sample_multi_callback(Structure, NullPointerToNoneMixin):
+    """
+    Frontend-provided callbacks for pushing multi-channel audio.
+
+    Corresponds to :c:type:`retro_audio_sample_multi_callback` in ``libretro.h``.
+
+    The core negotiates once, during :meth:`.Core.load_game`,
+    and the callbacks stay valid until :meth:`.Core.unload_game`.
+    The layout may change from call to call,
+    but the core commits to one sample format for the loaded game
+    and doesn't mix these callbacks with the stereo ones.
+
+    .. seealso:: :attr:`.EnvironmentCall.GET_AUDIO_SAMPLE_BATCH_MULTI`
+    """
+
+    batch_int16: retro_audio_sample_batch_multi_int16_t | None
+    """Pushes 16-bit frames."""
+
+    batch_float: retro_audio_sample_batch_multi_float_t | None
+    """
+    Pushes floating-point frames.
+
+    :obj:`None` unless float output was negotiated too.
+    """
+
+    _fields_ = (
+        ("batch_int16", retro_audio_sample_batch_multi_int16_t),
+        ("batch_float", retro_audio_sample_batch_multi_float_t),
+    )
+
+    def __deepcopy__(self, _):
+        """
+        Return a copy of this struct.
+        Intended for use with :func:`copy.deepcopy`.
+
+        >>> import copy
+        >>> from libretro.api import retro_audio_sample_multi_callback
+        >>> copy.deepcopy(retro_audio_sample_multi_callback()).batch_float is None
+        True
+        """
+        return retro_audio_sample_multi_callback(
+            batch_int16=self.batch_int16, batch_float=self.batch_float
+        )
+
+
 __all__ = [
     "retro_audio_sample_t",
     "retro_audio_sample_batch_t",
@@ -286,4 +503,9 @@ __all__ = [
     "retro_audio_callback",
     "retro_audio_sample_float_callback",
     "retro_audio_buffer_status_callback",
+    "AudioSpeaker",
+    "AudioLayout",
+    "retro_audio_sample_batch_multi_int16_t",
+    "retro_audio_sample_batch_multi_float_t",
+    "retro_audio_sample_multi_callback",
 ]

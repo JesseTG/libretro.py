@@ -9,16 +9,23 @@ Includes a software fallback and optional hardware-accelerated backends.
         The matching :mod:`ctypes` types and callback definitions.
 """
 
+import typing as _typing
+
 from .driver import *
 from .multi import *
+from .opengl import *
 from .software import *
+from .views import *
+from .vulkan import *
 
-try:
-    from .opengl import *
-except ImportError:
-    pass
+if not _typing.TYPE_CHECKING:
+    # Star imports skip opengl's lazy names, so forward them
 
-try:
-    from .vulkan import *
-except (ImportError, OSError):
-    pass
+    def __getattr__(name: str):
+        """Import :class:`.ModernGlVideoDriver` on first access."""
+        if name == "ModernGlVideoDriver":
+            from . import opengl
+
+            return getattr(opengl, name)
+
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -36,8 +36,6 @@ from libretro.api import (
     retro_game_geometry,
     retro_game_info_ext,
     retro_get_proc_address_interface,
-    retro_hdr_expand_gamut,
-    retro_hdr_output_mode,
     retro_hw_context_type,
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface,
@@ -67,6 +65,7 @@ from libretro.api import (
     retro_variable,
     retro_vfs_authorized_locations,
     retro_vfs_interface_info,
+    retro_video_views,
 )
 from libretro.ctypes import TypedPointer
 
@@ -357,29 +356,20 @@ class DefaultEnvironmentDriver(DictEnvironmentDriver):
                 cast(data, TypedPointer[retro_memory_status])
             ),
             # Both identifiers reach the same handler;
-            # see EnvironmentCall.SET_SERIALIZATION_QUIRKS_V1 for why there are two
-            EnvironmentCall.SET_SERIALIZATION_QUIRKS_V1: lambda data: (
+            # see EnvironmentCall.SET_SERIALIZATION_QUIRKS_2 for why there are two
+            EnvironmentCall.SET_SERIALIZATION_QUIRKS_2: lambda data: (
                 self._set_serialization_quirks(cast(data, TypedPointer[c_uint64]))
-            ),
-            EnvironmentCall.GET_SCREEN_10BPC_CAPABLE: lambda data: self._get_screen_10bpc_capable(
-                cast(data, TypedPointer[c_bool])
-            ),
-            EnvironmentCall.GET_HDR_PAPER_WHITE_NITS: lambda data: self._get_hdr_paper_white_nits(
-                cast(data, TypedPointer[c_float])
-            ),
-            EnvironmentCall.GET_HDR_EXPAND_GAMUT: lambda data: self._get_hdr_expand_gamut(
-                cast(data, TypedPointer[retro_hdr_expand_gamut])
-            ),
-            EnvironmentCall.GET_HDR_OUTPUT_MODE: lambda data: self._get_hdr_output_mode(
-                cast(data, TypedPointer[retro_hdr_output_mode])
-            ),
-            EnvironmentCall.GET_HDR_MAX_NITS: lambda data: self._get_hdr_max_nits(
-                cast(data, TypedPointer[c_float])
             ),
             EnvironmentCall.GET_VFS_AUTHORIZED_LOCATIONS: lambda data: (
                 self._get_vfs_authorized_locations(
                     cast(data, TypedPointer[retro_vfs_authorized_locations])
                 )
+            ),
+            EnvironmentCall.SET_VIDEO_VIEWS: lambda data: self._set_video_views(
+                cast(data, TypedPointer[retro_video_views])
+            ),
+            EnvironmentCall.GET_VIDEO_VIEWS_STATUS: lambda data: self._get_video_views_status(
+                cast(data, TypedPointer[c_uint])
             ),
         }
 

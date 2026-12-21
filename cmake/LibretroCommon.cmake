@@ -10,7 +10,7 @@ include(FetchContent)
 
 set(LIBRETRO_COMMON_GIT_REPOSITORY "https://github.com/libretro/libretro-common.git"
     CACHE STRING "URL of the libretro-common repository to fetch")
-set(LIBRETRO_COMMON_GIT_TAG "50eb3179ada37d22455fdf8d730e4c16b81e446f"
+set(LIBRETRO_COMMON_GIT_TAG "0dba3604873f41c37cd166dfb700a335743cc343"
     CACHE STRING "Commit/tag of libretro-common to fetch")
 
 FetchContent_Declare(libretro_common

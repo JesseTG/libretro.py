@@ -19,6 +19,8 @@ _NAMES = (
     "led_test",
     "rumble_test",
     "sensor_test",
+    "camera_test",
+    "video_views_test",
     "microphone_test",
     "power_test",
     "perf_test",
