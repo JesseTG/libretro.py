@@ -21,7 +21,6 @@ CLEAR_COLOR = (204, 153, 51, 255)
 
 def test_software_core_through_vulkan_driver(load_core: SampleCoreLoader) -> None:
     """Software-rendered frames are uploaded to a VkImage, like the GL driver's textures."""
-    pytest.importorskip("vulkan", reason="the libretro.py[vulkan] extra is not installed")
     from libretro.drivers.video.vulkan import VulkanVideoDriver
 
     core = load_core("video", "software_rendering")
@@ -42,7 +41,6 @@ def test_software_core_through_vulkan_driver(load_core: SampleCoreLoader) -> Non
 
 
 def test_vulkan_core_renders_and_screenshots(load_core: SampleCoreLoader) -> None:
-    pytest.importorskip("vulkan", reason="the libretro.py[vulkan] extra is not installed")
     core = load_core("video", "vulkan_rendering")
 
     with Session(core, None) as session:

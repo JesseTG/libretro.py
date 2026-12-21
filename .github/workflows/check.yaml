@@ -205,9 +205,12 @@ jobs:
           7z x $zip "-o$env:RUNNER_TEMP" -y > $null
           "$env:RUNNER_TEMP\$name\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
 
-      # The runners have no GPU, so without Mesa's llvmpipe the OpenGL tests would skip.
+      # The runners have no GPU, so without Mesa's llvmpipe and lavapipe
+      # the OpenGL and Vulkan tests would skip.
       # glcontext (via GLCONTEXT_WIN_LIBGL) and PyOpenGL (via PATH)
       # must both load Mesa's opengl32.dll, not System32's.
+      # The runners' processes are elevated, so the Vulkan loader ignores VK_DRIVER_FILES;
+      # lavapipe is registered in HKLM instead.
       - name: Install Mesa (x64)
         if: matrix.platform == 'win_amd64'
         shell: pwsh
@@ -220,14 +223,19 @@ jobs:
           $dir = "$env:RUNNER_TEMP\mesa"
           curl.exe -fsSL --retry 3 -o $archive "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/$name.7z"
           if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:MESA_SHA256) { throw "$name.7z has the wrong SHA-256" }
-          7z e $archive "-o$dir" x64\opengl32.dll x64\libgallium_wgl.dll -y > $null
+          7z e $archive "-o$dir" x64\opengl32.dll x64\libgallium_wgl.dll x64\vulkan_lvp.dll x64\lvp_icd.x86_64.json -y > $null
+          python -c "import ctypes, sys; ctypes.WinDLL(sys.argv[1])" "$dir\vulkan_lvp.dll"
+          if ($LASTEXITCODE) { throw "Mesa's vulkan_lvp.dll doesn't load" }
+          reg add HKLM\SOFTWARE\Khronos\Vulkan\Drivers /v "$dir\lvp_icd.x86_64.json" /t REG_DWORD /d 0 /f
+          if ($LASTEXITCODE) { throw "Couldn't register lavapipe" }
           $dir | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           "GLCONTEXT_WIN_LIBGL=$dir\opengl32.dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "GALLIUM_DRIVER=llvmpipe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
       # mesa-dist-win has no ARM64 build, so win_arm64 uses MSYS2's.
-      # These are the packages of opengl32.dll and of every DLL it loads;
-      # the load check below fails if a Mesa bump needs another one.
+      # These are the packages of opengl32.dll, vulkan_lvp.dll and every DLL they load;
+      # the load checks below fail if a Mesa bump needs another one.
+      # lavapipe is registered in HKLM, as in the x64 step.
       - name: Install Mesa (ARM64)
         if: matrix.platform == 'win_arm64'
         shell: pwsh
@@ -257,12 +265,21 @@ jobs:
             # Only the DLLs, so none of the packages' programs land on PATH
             cmake -E tar xf $archive "clangarm64/bin/*.dll"
             if ($LASTEXITCODE) { throw "Couldn't extract $name" }
+            if ($name -like "mingw-w64-clang-aarch64-mesa-*") {
+              # lavapipe's manifest finds vulkan_lvp.dll at ..\..\..\bin, so it keeps its place in the tree
+              cmake -E tar xf $archive "clangarm64/share/vulkan/icd.d/lvp_icd.aarch64.json"
+              if ($LASTEXITCODE) { throw "Couldn't extract lavapipe's manifest from $name" }
+            }
           }
           Pop-Location
           $bin = "$dir\clangarm64\bin"
           # Loads it the way PyOpenGL does, so a missing or non-ARM64 DLL fails here instead of skipping the tests
           python -c "import ctypes, sys; ctypes.WinDLL(sys.argv[1])" "$bin\opengl32.dll"
           if ($LASTEXITCODE) { throw "Mesa's opengl32.dll doesn't load" }
+          python -c "import ctypes, sys; ctypes.WinDLL(sys.argv[1])" "$bin\vulkan_lvp.dll"
+          if ($LASTEXITCODE) { throw "Mesa's vulkan_lvp.dll doesn't load" }
+          reg add HKLM\SOFTWARE\Khronos\Vulkan\Drivers /v "$dir\clangarm64\share\vulkan\icd.d\lvp_icd.aarch64.json" /t REG_DWORD /d 0 /f
+          if ($LASTEXITCODE) { throw "Couldn't register lavapipe" }
           $bin | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
           "GLCONTEXT_WIN_LIBGL=$bin\opengl32.dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "GALLIUM_DRIVER=llvmpipe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
@@ -276,13 +293,15 @@ jobs:
           # glcontext has no cp315 wheels, so the tests build it from source (and need Xlib's headers).
           # glcontext's Linux backend needs an X server,
           # so the tests run on Xvfb with Mesa's llvmpipe instead of skipping the OpenGL tests.
-          CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel mesa-dri-drivers mesa-libGL xorg-x11-server-Xvfb xorg-x11-xauth
+          # The Vulkan sample core needs Vulkan's headers, and the Vulkan tests run on Mesa's lavapipe.
+          CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel mesa-dri-drivers mesa-libGL mesa-vulkan-drivers vulkan-headers vulkan-loader-devel xorg-x11-server-Xvfb xorg-x11-xauth
           # The doctests run separately, as in pyproject.toml's test-command.
           CIBW_TEST_COMMAND_LINUX: xvfb-run -a pytest {project}/tests && pytest {project}/src
           # pytest-github-actions-annotate-failures only runs if GITHUB_ACTIONS=true,
           # which the container doesn't inherit.
           # GITHUB_WORKSPACE makes its paths relative to the container's copy of the repo.
-          CIBW_TEST_ENVIRONMENT_LINUX: GITHUB_ACTIONS=true GITHUB_WORKSPACE=/project
+          # RHEL's Mesa hides lavapipe unless RH_SW_VULKAN is set.
+          CIBW_TEST_ENVIRONMENT_LINUX: GITHUB_ACTIONS=true GITHUB_WORKSPACE=/project RH_SW_VULKAN=1
           # FETCHCONTENT_BASE_DIR points CMake at the cached ``.fetchcontent``
           # directory so FetchContent reuses the already-cloned dependencies.
           # On Linux the build runs in the manylinux container, which sees the

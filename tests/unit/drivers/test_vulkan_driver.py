@@ -11,7 +11,10 @@ from ctypes import byref, c_ubyte, memset, sizeof
 
 import pytest
 
-vk = pytest.importorskip("vulkan", reason="the libretro.py[vulkan] extra is not installed")
+try:
+    vk = pytest.importorskip("vulkan", reason="the libretro.py[vulkan] extra is not installed")
+except OSError as e:  # It loads the Vulkan loader on import
+    pytest.skip(str(e), allow_module_level=True)
 
 from vulkan import ffi  # noqa: E402
 

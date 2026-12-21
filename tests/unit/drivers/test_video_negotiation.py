@@ -76,10 +76,10 @@ def test_composite_accepts_interface_with_multi_driver():
     assert stored.interface_version == 2
 
 
+@pytest.mark.vulkan
 def test_negotiation_support_reports_version_for_vulkan_capable_driver():
     # The version comes from the driver that serves the interface type,
     # even before the core has requested a Vulkan context
-    pytest.importorskip("vulkan", reason="the libretro.py[vulkan] extra is not installed")
     from libretro.drivers.video.vulkan import VulkanVideoDriver
 
     driver = MultiVideoDriver(
@@ -96,8 +96,8 @@ def test_negotiation_support_reports_version_for_vulkan_capable_driver():
     assert query.interface_version == 2
 
 
+@pytest.mark.vulkan
 def test_negotiation_support_reports_configured_driver_version():
-    pytest.importorskip("vulkan", reason="the libretro.py[vulkan] extra is not installed")
     from libretro.drivers.video.vulkan import VulkanVideoDriver
 
     driver = MultiVideoDriver(
@@ -117,8 +117,8 @@ def test_negotiation_support_reports_configured_driver_version():
     assert query.interface_version == 1
 
 
+@pytest.mark.vulkan
 def test_vulkan_driver_registered_when_available():
-    pytest.importorskip("vulkan", reason="the libretro.py[vulkan] extra is not installed")
     from libretro.drivers.video import DEFAULT_DRIVER_MAP
     from libretro.drivers.video.vulkan import VulkanVideoDriver
 
