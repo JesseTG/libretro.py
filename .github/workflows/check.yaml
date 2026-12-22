@@ -310,6 +310,10 @@ jobs:
           cmake --build Vulkan-Loader/build --parallel
           cmake --install Vulkan-Loader/build --prefix vulkan
           echo "VK_DRIVER_FILES=$PWD/MoltenVK/MoltenVK/dynamic/dylib/macOS/MoltenVK_icd.json" >> "$GITHUB_ENV"
+          if [ "$RUNNER_ARCH" = X64 ]; then
+            # MoltenVK aborts in vkCreateInstance when it sizes argument buffers on the Intel runners' Metal device
+            echo "MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0" >> "$GITHUB_ENV"
+          fi
 
       - name: Build wheels with cibuildwheel
         uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
