@@ -10,6 +10,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > breaking changes may be introduced
 > at any time without warning.
 
+## [Unreleased]
+
+### Added
+
+- Added the `vulkan_rendering` and `vulkan_async_compute` sample cores,
+  which build against Vulkan-Headers `vulkan-sdk-1.4.370.0` on every platform.
+- Added `VulkanVideoDriver`, a headless Vulkan video driver
+  implementing the full `retro_hw_render_interface_vulkan` (version 5)
+  and the Vulkan context negotiation interface,
+  enabling Vulkan-only cores (e.g. Azahar) to run under libretro.py.
+  Requires the new `libretro.py[vulkan]` extra
+  and a Vulkan loader (MoltenVK on macOS).
+- Added ctypes bindings for the types in `libretro_vulkan.h`
+  to `libretro.api.video`.
+- `VulkanVideoDriver` uploads software-rendered frames to a `VkImage`
+  and reads them back through its capture path,
+  mirroring the OpenGL driver's texture upload;
+  if Vulkan is unavailable, initialization fails
+  rather than silently falling back to CPU-side frames,
+  since the driver exists to test cores' Vulkan support.
+- `VulkanVideoDriver` implements `RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER`
+  by handing the core a pointer to persistently-mapped host-visible Vulkan memory.
+- Implemented `RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`
+  and `RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT`,
+  and added a `context_negotiation_interface` property to `VideoDriver`.
+- Added `VideoDriver.context_negotiation_version`,
+  which lets each driver report the negotiation interface version it supports;
+  `VulkanVideoDriver` accepts a `negotiation_version` argument
+  so cores can be tested against the version 1 negotiation interface.
+
 ## [0.13.0] - 2026-12-17
 
 ### Added
@@ -62,31 +92,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Pillow images, raw XRGB8888 buffers or planar frames.
   It needs the new `pillow` extra.
 - Added the `camera_test` and `video_views_test` sample cores.
-- Added the `vulkan_rendering` and `vulkan_async_compute` sample cores,
-  which build against Vulkan-Headers `vulkan-sdk-1.4.370.0` on every platform.
-- Added `VulkanVideoDriver`, a headless Vulkan video driver
-  implementing the full `retro_hw_render_interface_vulkan` (version 5)
-  and the Vulkan context negotiation interface,
-  enabling Vulkan-only cores (e.g. Azahar) to run under libretro.py.
-  Requires the new `libretro.py[vulkan]` extra
-  and a Vulkan loader (MoltenVK on macOS).
-- Added ctypes bindings for the types in `libretro_vulkan.h`
-  to `libretro.api.video`.
-- `VulkanVideoDriver` uploads software-rendered frames to a `VkImage`
-  and reads them back through its capture path,
-  mirroring the OpenGL driver's texture upload;
-  if Vulkan is unavailable, initialization fails
-  rather than silently falling back to CPU-side frames,
-  since the driver exists to test cores' Vulkan support.
-- `VulkanVideoDriver` implements `RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER`
-  by handing the core a pointer to persistently-mapped host-visible Vulkan memory.
-- Implemented `RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`
-  and `RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT`,
-  and added a `context_negotiation_interface` property to `VideoDriver`.
-- Added `VideoDriver.context_negotiation_version`,
-  which lets each driver report the negotiation interface version it supports;
-  `VulkanVideoDriver` accepts a `negotiation_version` argument
-  so cores can be tested against the version 1 negotiation interface.
 - Added Python 3.15 and its free-threaded build to the CI pipeline.
   _All future pull requests must pass type-checking and tests on 3.15._
 - Added Windows ARM64 wheels.
