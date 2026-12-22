@@ -284,6 +284,33 @@ jobs:
           "GLCONTEXT_WIN_LIBGL=$bin\opengl32.dll" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           "GALLIUM_DRIVER=llvmpipe" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
 
+      # macOS has no Vulkan driver of its own,
+      # so the Vulkan tests run on MoltenVK through the Vulkan loader,
+      # as docs/guide/vulkan.rst tells macOS users to set up.
+      # MoltenVK's releases include no loader and Homebrew has no Intel bottles,
+      # so the loader is built from source.
+      - name: Install MoltenVK and the Vulkan loader
+        if: runner.os == 'macOS'
+        working-directory: ${{ runner.temp }}
+        env:
+          MOLTENVK_VERSION: "1.4.2"
+          MOLTENVK_SHA256: "f95765a6229cb7b915990a2890ce12ebe36a730b021545d3d52ae69ce4c4024e"
+          VULKAN_LOADER_TAG: "vulkan-sdk-1.4.370.0"
+          VULKAN_LOADER_SHA256: "9cee8f35624609197e5d9893867bd49b6be2c527099925bf782c916883abaff3"
+        run: |
+          curl -fsSL --retry 3 -o MoltenVK-macos.tar "https://github.com/KhronosGroup/MoltenVK/releases/download/v$MOLTENVK_VERSION/MoltenVK-macos.tar"
+          echo "$MOLTENVK_SHA256  MoltenVK-macos.tar" | shasum -a 256 -c
+          tar -xf MoltenVK-macos.tar MoltenVK/MoltenVK/dynamic/dylib/macOS
+          curl -fsSL --retry 3 -o Vulkan-Loader.tar.gz "https://github.com/KhronosGroup/Vulkan-Loader/archive/refs/tags/$VULKAN_LOADER_TAG.tar.gz"
+          echo "$VULKAN_LOADER_SHA256  Vulkan-Loader.tar.gz" | shasum -a 256 -c
+          mkdir Vulkan-Loader
+          tar -xzf Vulkan-Loader.tar.gz -C Vulkan-Loader --strip-components=1
+          # UPDATE_DEPS fetches the Vulkan-Headers release that the loader expects
+          cmake -S Vulkan-Loader -B Vulkan-Loader/build -DCMAKE_BUILD_TYPE=Release -DUPDATE_DEPS=ON -DCMAKE_C_COMPILER_LAUNCHER=ccache
+          cmake --build Vulkan-Loader/build --parallel
+          cmake --install Vulkan-Loader/build --prefix vulkan
+          echo "VK_DRIVER_FILES=$PWD/MoltenVK/MoltenVK/dynamic/dylib/macOS/MoltenVK_icd.json" >> "$GITHUB_ENV"
+
       - name: Build wheels with cibuildwheel
         uses: pypa/cibuildwheel@c00fd09edf27d24e38c7ca523f71e198115bee93 # v4.4.0
         env:
@@ -297,6 +324,10 @@ jobs:
           CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel mesa-dri-drivers mesa-libGL mesa-vulkan-drivers vulkan-loader xorg-x11-server-Xvfb xorg-x11-xauth
           # The doctests run separately, as in pyproject.toml's test-command.
           CIBW_TEST_COMMAND_LINUX: xvfb-run -a pytest {project}/tests && pytest {project}/src
+          # The Vulkan loader isn't on dyld's default search path,
+          # and SIP strips DYLD_* variables from the shell that runs this command,
+          # so the command sets DYLD_FALLBACK_LIBRARY_PATH itself.
+          CIBW_TEST_COMMAND_MACOS: export DYLD_FALLBACK_LIBRARY_PATH=${{ runner.temp }}/vulkan/lib:/usr/local/lib:/usr/lib && pytest {project}/tests && pytest {project}/src
           # pytest-github-actions-annotate-failures only runs if GITHUB_ACTIONS=true,
           # which the container doesn't inherit.
           # GITHUB_WORKSPACE makes its paths relative to the container's copy of the repo.
