@@ -82,6 +82,8 @@ _VK_FORMAT_B8G8R8A8_UNORM = 44
 _VK_FORMAT_B8G8R8A8_SRGB = 50
 _VK_FORMAT_A2R10G10B10_UNORM_PACK32 = 58
 _VK_FORMAT_A2B10G10R10_UNORM_PACK32 = 64
+_VK_FORMAT_FEATURE_TRANSFER_SRC_BIT = 0x4000
+_VK_FORMAT_FEATURE_TRANSFER_DST_BIT = 0x8000
 
 # Formats the capture path can copy and convert to RGBA bytes,
 # mapped to their texel size in bytes.
@@ -1291,8 +1293,14 @@ class VulkanVideoDriver(VideoDriver):
         if vk_format is None:
             raise RuntimeError(f"{self._pixel_format} has no Vulkan format equivalent")
 
-        texel_size = _CAPTURABLE_FORMATS[vk_format]
-        row_bytes = width * texel_size
+        row_bytes = width * _CAPTURABLE_FORMATS[vk_format]
+        if not self.__can_copy_images(vk_format):
+            # MoltenVK has no 16-bit color formats on Intel and AMD Macs,
+            # so such frames go through an RGBA image instead
+            rows = bytearray().join(data[y * pitch : y * pitch + row_bytes] for y in range(height))
+            data = memoryview(_to_rgba32(rows, vk_format))
+            vk_format = _VK_FORMAT_R8G8B8A8_UNORM
+            pitch = row_bytes = width * 4
 
         self.__ensure_staging_buffer(width, height)
         assert self._staging_map is not None
@@ -1309,6 +1317,13 @@ class VulkanVideoDriver(VideoDriver):
 
         pixels = bytearray(self._staging_map[: height * row_bytes])
         self._hw_frame = (pixels, width, height, vk_format)
+
+    def __can_copy_images(self, vk_format: int) -> bool:
+        """Return whether the GPU can copy to and from optimally tiled images in this format."""
+        assert self._gpu is not None
+        wanted = _VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | _VK_FORMAT_FEATURE_TRANSFER_DST_BIT
+        properties = vk.vkGetPhysicalDeviceFormatProperties(self._gpu, vk_format)
+        return (properties.optimalTilingFeatures & wanted) == wanted
 
     def __record_software_frame(self, width: int, height: int) -> None:
         assert self._command_buffer is not None

@@ -49,6 +49,8 @@ pytestmark = [pytest.mark.vulkan, pytest.mark.isolated]
 WIDTH = 64
 HEIGHT = 48
 
+VK_FORMAT_R5G6B5_UNORM_PACK16 = 4
+VK_FORMAT_A1R5G5B5_UNORM_PACK16 = 8
 VK_FORMAT_R8G8B8A8_UNORM = 37
 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL = 5
 VK_IMAGE_ASPECT_COLOR_BIT = 1
@@ -139,6 +141,43 @@ def test_software_frame_rgb565():
     shot = driver.screenshot()
     assert shot is not None
     assert bytes(shot.data[:4]) == b"\x00\x00\xff\xff"
+
+
+@pytest.mark.parametrize(
+    ("pixel_format", "texel", "rgba"),
+    [
+        (PixelFormat.RGB565, b"\x1f\x00", b"\x00\x00\xff\xff"),  # Blue
+        (PixelFormat.RGB1555, b"\xe0\x03", b"\x00\xff\x00\xff"),  # Green
+    ],
+)
+def test_software_frame_in_format_the_gpu_cant_copy(
+    monkeypatch: pytest.MonkeyPatch, pixel_format: PixelFormat, texel: bytes, rgba: bytes
+):
+    """The driver converts the frame to RGBA itself, as it must on MoltenVK on Intel Macs."""
+    real = vk.vkGetPhysicalDeviceFormatProperties
+
+    def without_16_bit_formats(gpu: object, vk_format: int) -> object:
+        if vk_format in (VK_FORMAT_R5G6B5_UNORM_PACK16, VK_FORMAT_A1R5G5B5_UNORM_PACK16):
+            return vk.VkFormatProperties(0, 0, 0)
+        return real(gpu, vk_format)
+
+    monkeypatch.setattr(vk, "vkGetPhysicalDeviceFormatProperties", without_16_bit_formats)
+
+    driver = VulkanVideoDriver()
+    driver.pixel_format = pixel_format
+    driver.system_av_info = _av_info()
+
+    pitch = WIDTH * 2 + 32  # Rows padded past the visible width
+    frame = bytearray(pitch * HEIGHT)
+    for y in range(HEIGHT):
+        frame[y * pitch : y * pitch + WIDTH * 2] = texel * WIDTH
+    driver.refresh(memoryview(frame), WIDTH, HEIGHT, pitch)
+
+    assert driver._hw_frame is not None
+    assert driver._hw_frame[3] == VK_FORMAT_R8G8B8A8_UNORM
+    shot = driver.screenshot()
+    assert shot is not None
+    assert bytes(shot.data) == rgba * (WIDTH * HEIGHT)
 
 
 def _init_hw_driver() -> tuple[VulkanVideoDriver, list[int]]:
