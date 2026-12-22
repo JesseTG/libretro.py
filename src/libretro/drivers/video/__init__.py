@@ -16,6 +16,7 @@ from .multi import *
 from .opengl import *
 from .software import *
 from .views import *
+from .vulkan import *
 
 if not _typing.TYPE_CHECKING:
     # Star imports skip opengl's lazy names, so forward them

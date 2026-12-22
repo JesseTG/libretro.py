@@ -13,6 +13,7 @@ from libretro.api import (
     retro_framebuffer,
     retro_game_geometry,
     retro_hw_render_callback,
+    retro_hw_render_context_negotiation_interface,
     retro_hw_render_interface,
     retro_proc_address_t,
     retro_system_av_info,
@@ -64,6 +65,10 @@ class PlainVideoDriver(VideoDriver):
 
     @override
     def set_context(self, callback: retro_hw_render_callback) -> None:
+        pass
+
+    @override
+    def destroy_hw_context(self) -> None:
         pass
 
     @property
@@ -130,6 +135,20 @@ class PlainVideoDriver(VideoDriver):
     @override
     def hw_render_interface(self) -> retro_hw_render_interface | None:
         return None
+
+    @property
+    @override
+    def context_negotiation_interface(
+        self,
+    ) -> retro_hw_render_context_negotiation_interface | None:
+        return None
+
+    @context_negotiation_interface.setter
+    @override
+    def context_negotiation_interface(
+        self, interface: retro_hw_render_context_negotiation_interface | None
+    ) -> None:
+        raise NotImplementedError
 
     @property
     @override

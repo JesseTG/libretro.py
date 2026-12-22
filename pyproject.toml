@@ -72,7 +72,8 @@ cli = ['typer == 0.25.1']
 opengl = ['moderngl[headless] >= 5.12', 'PyOpenGL == 3.1.*']
 opengl-window = ['moderngl-window == 3.*', "libretro.py[opengl]"]
 pillow = ['Pillow >= 10.1']
-all = ["libretro.py[cli,opengl,opengl-window,pillow]"]
+vulkan = ['vulkan == 1.3.*']
+all = ["libretro.py[cli,opengl,opengl-window,pillow,vulkan]"]
 
 [project.urls]
 Homepage = "https://github.com/JesseTG/libretro.py"
@@ -172,6 +173,7 @@ testpaths = ["tests", "src"]
 markers = [
     "isolated: run the test in a fresh subprocess (provided by pytest-isolated)",
     "opengl: requires the libretro.py[opengl] extra and a working GL context",
+    "vulkan: requires the libretro.py[vulkan] extra and a working Vulkan installation",
     "slow: long-running; excluded from PR CI by default",
 ]
 required_plugins = ["pytest-assert-type", "hypothesis", "pytest-isolated >= 0.7"]

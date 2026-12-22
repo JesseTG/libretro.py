@@ -309,7 +309,9 @@ class EnvironmentDriver(Protocol):
     ) -> bool:
         return False
 
-    def _get_hw_render_interface(self, interface: TypedPointer[retro_hw_render_interface]) -> bool:
+    def _get_hw_render_interface(
+        self, interface: TypedPointer[TypedPointer[retro_hw_render_interface]]
+    ) -> bool:
         return False
 
     def _set_support_achievements(self, support: TypedPointer[c_bool]) -> bool:
