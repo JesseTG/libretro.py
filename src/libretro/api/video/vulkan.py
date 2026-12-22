@@ -675,8 +675,9 @@ class retro_hw_render_context_negotiation_interface_vulkan(
     Provided by the core
     through :attr:`.EnvironmentCall.SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`.
     Extends :class:`.retro_hw_render_context_negotiation_interface`.
-    This is the version 2 layout;
-    cores that only know version 1 leave the trailing fields unset.
+    This is the version 2 layout.
+    A version 1 core's struct ends before :attr:`create_instance`,
+    so read the last two fields only if :attr:`interface_version` is at least 2.
 
     >>> from libretro.api.video import retro_hw_render_context_negotiation_interface_vulkan
     >>> iface = retro_hw_render_context_negotiation_interface_vulkan()

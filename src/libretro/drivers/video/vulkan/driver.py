@@ -710,7 +710,7 @@ class VulkanVideoDriver(VideoDriver):
 
         if not isinstance(interface, retro_hw_render_context_negotiation_interface_vulkan):
             # Reinterpret the base struct as the full Vulkan layout;
-            # the underlying memory is the core's full struct
+            # deepcopy skips the version 2 fields, which a version 1 core's struct lacks
             interface = ctypes.cast(
                 byref(interface),
                 TypedPointer[retro_hw_render_context_negotiation_interface_vulkan],
