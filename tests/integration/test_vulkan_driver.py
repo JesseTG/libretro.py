@@ -1,6 +1,6 @@
-"""Integration tests for the Vulkan driver against the ``vulkan_rendering`` sample core."""
+"""Integration tests for the Vulkan driver against the Vulkan sample cores."""
 
-# The software-core test asserts on the driver's private frame-path state.
+# Some tests assert on the driver's private state.
 # pyright: reportPrivateUsage=false
 
 from __future__ import annotations
@@ -63,3 +63,32 @@ def test_vulkan_core_renders_and_screenshots(load_core: SampleCoreLoader) -> Non
         data = bytes(shot.data)
         differing = sum(1 for i in range(0, len(data), 4) if data[i : i + 4] != bytes(corner))
         assert differing > 1000, differing
+
+
+def test_vulkan_core_negotiates_its_own_device(load_core: SampleCoreLoader) -> None:
+    """The core's create_device is called, and the frame renders whether or not it succeeds."""
+    from libretro.drivers.video import DEFAULT_DRIVER_MAP
+    from libretro.drivers.video.vulkan import VulkanVideoDriver
+
+    core = load_core("video", "vulkan_async_compute")
+
+    driver = VulkanVideoDriver()
+    video = {**DEFAULT_DRIVER_MAP, HardwareContext.VULKAN: lambda: driver}
+    with Session(core, None, video=video) as session:
+        for _ in range(3):
+            session.run()
+
+        # The core's create_device returns false unless the GPU has a second queue that can compute;
+        # the driver then makes the device itself
+        assert driver._negotiation_used  # noqa: SLF001
+
+        shot = session.video.screenshot()
+        assert shot is not None
+        assert (shot.width, shot.height) == (640, 360)
+
+        # Its compute shader writes red and green stripes over every pixel,
+        # with blue at 0.2 and alpha at 1.0
+        data = bytes(shot.data)
+        assert len(set(data[0::4])) > 1
+        assert all(abs(b - 51) <= 1 for b in data[2::4])
+        assert all(a == 255 for a in data[3::4])

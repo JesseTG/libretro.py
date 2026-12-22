@@ -293,8 +293,8 @@ jobs:
           # glcontext has no cp315 wheels, so the tests build it from source (and need Xlib's headers).
           # glcontext's Linux backend needs an X server,
           # so the tests run on Xvfb with Mesa's llvmpipe instead of skipping the OpenGL tests.
-          # The Vulkan sample core needs Vulkan's headers, and the Vulkan tests run on Mesa's lavapipe.
-          CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel mesa-dri-drivers mesa-libGL mesa-vulkan-drivers vulkan-headers vulkan-loader-devel xorg-x11-server-Xvfb xorg-x11-xauth
+          # The Vulkan tests run on Mesa's lavapipe.
+          CIBW_BEFORE_ALL_LINUX: yum install -y ccache libjpeg-turbo-devel libX11-devel mesa-dri-drivers mesa-libGL mesa-vulkan-drivers vulkan-loader xorg-x11-server-Xvfb xorg-x11-xauth
           # The doctests run separately, as in pyproject.toml's test-command.
           CIBW_TEST_COMMAND_LINUX: xvfb-run -a pytest {project}/tests && pytest {project}/src
           # pytest-github-actions-annotate-failures only runs if GITHUB_ACTIONS=true,

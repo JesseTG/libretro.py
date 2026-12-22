@@ -9,9 +9,12 @@ Names exposed by this subpackage:
 * ``gl_shaders`` — OpenGL 2.x core profile with vertex/fragment shaders.
 * ``gl_compute_shaders`` — OpenGL 4.3 compute shader demo (C++).
 * ``vulkan_rendering`` — Vulkan triangle demo using the HW render interface.
+* ``vulkan_async_compute`` — Vulkan compute shader demo
+  that creates its own device through the context negotiation interface
+  if the GPU has a second queue that can compute.
 
-OpenGL- and Vulkan-backed cores are only present on platforms where the build
-environment included the matching graphics headers; on systems without them
+OpenGL-backed cores are only present on platforms where the build
+environment included the OpenGL headers; on systems without them
 the core build is skipped and lookup raises :class:`ImportError`.
 
 .. seealso::
@@ -29,6 +32,7 @@ _NAMES = (
     "gl_shaders",
     #    "gl_compute_shaders",
     "vulkan_rendering",
+    "vulkan_async_compute",
 )
 
 

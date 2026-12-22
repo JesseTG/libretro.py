@@ -185,24 +185,40 @@ endif()
 
 # --- video/vulkan/ --------------------------------------------------------
 #
-# The Vulkan core resolves every entry point at runtime through
+# The Vulkan cores resolve every entry point at runtime through
 # ``get_instance_proc_addr`` (via the upstream ``vulkan_symbol_wrapper``),
-# so only the Vulkan *headers* are needed at build time — no loader library
-# is linked. Skip the core when the headers aren't installed.
-find_package(Vulkan QUIET)
+# so they need Vulkan's headers but no loader library.
+# The headers are fetched, so every platform builds the cores;
+# the 1.0.17 headers the samples ship in ``include/`` go unused.
+# A release archive is a 3 MB download; a shallow clone of the repository is 75 MB.
 
-if(Vulkan_INCLUDE_DIRS)
+if(POLICY CMP0135)
+    # Stamp extracted files with the time of extraction, so that a new archive rebuilds the cores
+    cmake_policy(SET CMP0135 NEW)
+endif()
+
+FetchContent_Declare(vulkan_headers
+    URL "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/vulkan-sdk-1.4.370.0.tar.gz"
+    URL_HASH SHA256=e5c30210ffe513138552c12f5e3cc98224c9982df6ed93a4b7c76e7a8524ac1e
+    # include/ has no CMakeLists.txt, so Vulkan-Headers' own project
+    # (which needs CMake 3.22.1 and installs the headers) isn't added
+    SOURCE_SUBDIR include
+)
+
+FetchContent_MakeAvailable(vulkan_headers)
+
+foreach(_vk_core IN ITEMS rendering async_compute)
+    set(_vk_dir "${_lrs_src}/video/vulkan/vk_${_vk_core}")
     add_sample_core(
-        NAME vulkan_rendering
+        NAME vulkan_${_vk_core}
         CATEGORY video
         SOURCES
-            "${_lrs_src}/video/vulkan/vk_rendering/libretro-test.c"
-            "${_lrs_src}/video/vulkan/vk_rendering/vulkan_symbol_wrapper.c"
+            "${_vk_dir}/libretro-test.c"
+            "${_vk_dir}/vulkan_symbol_wrapper.c"
         INCLUDES
-            "${_lrs_src}/video/vulkan/vk_rendering"
-            ${Vulkan_INCLUDE_DIRS}
-        COMPILE_DEFINITIONS ${_lrs_common_defs} VK_NO_PROTOTYPES
+            "${_vk_dir}"
+            "${vulkan_headers_SOURCE_DIR}/include"
+        # vulkan/vulkan_symbol_wrapper.h defines VK_NO_PROTOTYPES itself
+        COMPILE_DEFINITIONS ${_lrs_common_defs}
     )
-else()
-    message(STATUS "libretro.py: Vulkan headers not found; skipping the Vulkan sample core.")
-endif()
+endforeach()

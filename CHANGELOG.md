@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Pillow images, raw XRGB8888 buffers or planar frames.
   It needs the new `pillow` extra.
 - Added the `camera_test` and `video_views_test` sample cores.
+- Added the `vulkan_rendering` and `vulkan_async_compute` sample cores,
+  which build against Vulkan-Headers `vulkan-sdk-1.4.370.0` on every platform.
 - Added `VulkanVideoDriver`, a headless Vulkan video driver
   implementing the full `retro_hw_render_interface_vulkan` (version 5)
   and the Vulkan context negotiation interface,
