@@ -158,6 +158,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `ArrayVideoDriver.screenshot` now raises `ValueError`
   if the frame's rows are too short for its pixel format,
   rather than returning a truncated image.
+- Fixed the `pixel_format_test` sample core sending 16-bit frames
+  after switching to `XRGB8888`.
+  It now sends frames in the last format that the frontend accepted,
+  with four colored quadrants instead of a black screen.
 
 ## [0.13.0] - 2026-12-17
 
