@@ -26,22 +26,25 @@ endif()
 
 option(LIBRETRO_PY_BUILD_CORES "Build sample libretro cores" ON)
 
-# The C half of FormattedLogDriver. Part of libretro.py itself rather than a
-# sample core, so LIBRETRO_PY_BUILD_CORES doesn't affect it.
-# The underscore matters: "formatted.so" would hide formatted.py on Linux.
-add_library(formatted_log MODULE src/libretro/drivers/log/formatted.c)
-set_target_properties(formatted_log PROPERTIES PREFIX "" OUTPUT_NAME "_formatted")
+include(LibretroCommon)
+
+# libretro.py's own C code, for drivers and utilities that Python alone can't provide.
+# Not a sample core, so LIBRETRO_PY_BUILD_CORES doesn't affect it.
+add_library(_libretropy MODULE
+    src/libretro/drivers/log/formatted.c
+)
+target_link_libraries(_libretropy PRIVATE libretro::common)
+set_target_properties(_libretropy PROPERTIES PREFIX "")
 if(APPLE)
-    set_target_properties(formatted_log PROPERTIES SUFFIX ".dylib")
+    set_target_properties(_libretropy PROPERTIES SUFFIX ".dylib")
 elseif(MINGW)
-    target_link_options(formatted_log PRIVATE -static)
+    target_link_options(_libretropy PRIVATE -static)
 endif()
-install(TARGETS formatted_log LIBRARY DESTINATION "libretro/drivers/log")
+install(TARGETS _libretropy LIBRARY DESTINATION "libretro")
 
 include(SampleCore)
 
 if(LIBRETRO_PY_BUILD_CORES)
-    include(LibretroCommon)
     include(LibretroSamples)
     add_subdirectory(cores/custom)
 endif()

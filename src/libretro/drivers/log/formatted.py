@@ -28,12 +28,12 @@ class _CallbackPool:
     """Lends out the C functions in ``formatted.c``, each to one environment driver at a time."""
 
     def __init__(self):
-        path = find_shared_library("libretro.drivers.log", "_formatted")
+        path = find_shared_library("libretro", "_libretropy")
         if path is None:
             raise ImportError(
                 f"FormattedLogDriver needs compiled code "
                 f"that isn't bundled with this libretro.py installation "
-                f"(looked for {shared_library_name('_formatted')} alongside libretro/drivers/log/). "
+                f"(looked for {shared_library_name('_libretropy')} alongside libretro/). "
                 f"Install a platform-specific libretro.py wheel for {sys.platform}, "
                 f"or use UnformattedLogDriver."
             )

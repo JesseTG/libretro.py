@@ -1,9 +1,9 @@
 /* formatted.c — formats log messages for FormattedLogDriver,
  * since ctypes callbacks can't read variadic arguments.
  *
- * retro_log_printf_t has no user data,
- * so one function couldn't tell which session a message came from.
- * Each session borrows its own copy instead; formatted.py lends them out.
+ * retro_log_printf_t takes no user data,
+ * so callers can only be told apart by which function they were given.
+ * formatted.py lends each copy to one environment driver at a time.
  */
 
 #include <stdarg.h>
@@ -11,17 +11,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#ifdef _WIN32
-#define EXPORT __declspec(dllexport)
-#else
-#define EXPORT __attribute__((visibility("default")))
-#endif
-
-/* retro_log_printf_t, declared here so that building this doesn't need libretro.h */
-typedef void (*log_callback_t)(int level, const char *fmt, ...);
+#include <libretro.h>
 
 /* Receives finished messages; the same type in ctypes, which leaves off the "..." */
-typedef void (*log_sink_t)(int level, const char *message);
+typedef void (RETRO_CALLCONV *log_sink_t)(enum retro_log_level level, const char *message);
 
 /* Expands X(n) for each copy */
 #define SLOTS(X) \
@@ -37,12 +30,12 @@ typedef void (*log_sink_t)(int level, const char *message);
 #define PLUS_ONE(n) +1
 enum { SLOT_COUNT = SLOTS(PLUS_ONE) };
 
-EXPORT const size_t libretro_py_log_slot_count = SLOT_COUNT;
+RETRO_API const size_t libretro_py_log_slot_count = SLOT_COUNT;
 
-/* NULL where no session has borrowed the callback */
-EXPORT log_sink_t libretro_py_log_sinks[SLOT_COUNT];
+/* NULL where the callback isn't lent out */
+RETRO_API log_sink_t libretro_py_log_sinks[SLOT_COUNT];
 
-static void format(log_sink_t sink, int level, const char *fmt, va_list args)
+static void format(log_sink_t sink, enum retro_log_level level, const char *fmt, va_list args)
 {
     char buffer[1024];
     char *message = buffer;
@@ -50,7 +43,7 @@ static void format(log_sink_t sink, int level, const char *fmt, va_list args)
     int length;
 
     if (!sink)
-        return; /* The core outlived its session */
+        return; /* The environment driver is gone */
 
     va_copy(args_again, args);
     length = fmt ? vsnprintf(buffer, sizeof(buffer), fmt, args) : -1;
@@ -71,15 +64,16 @@ static void format(log_sink_t sink, int level, const char *fmt, va_list args)
         free(message);
 }
 
-#define DEFINE_CALLBACK(n)                                    \
-    static void callback_##n(int level, const char *fmt, ...) \
-    {                                                         \
-        va_list args;                                         \
-        va_start(args, fmt);                                  \
-        format(libretro_py_log_sinks[n], level, fmt, args);   \
-        va_end(args);                                         \
+#define DEFINE_CALLBACK(n)                                                     \
+    static void RETRO_CALLCONV callback_##n(enum retro_log_level level,        \
+                                            const char *fmt, ...)              \
+    {                                                                          \
+        va_list args;                                                          \
+        va_start(args, fmt);                                                   \
+        format(libretro_py_log_sinks[n], level, fmt, args);                    \
+        va_end(args);                                                          \
     }
 SLOTS(DEFINE_CALLBACK)
 
 #define CALLBACK_NAME(n) callback_##n,
-EXPORT const log_callback_t libretro_py_log_callbacks[SLOT_COUNT] = {SLOTS(CALLBACK_NAME)};
+RETRO_API const retro_log_printf_t libretro_py_log_callbacks[SLOT_COUNT] = {SLOTS(CALLBACK_NAME)};
