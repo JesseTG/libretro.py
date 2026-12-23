@@ -45,9 +45,7 @@ from libretro.api.video import (
     VkCommandBuffer,
     VkPhysicalDeviceFeatures,
     retro_framebuffer,
-    retro_hw_context_reset_t,
     retro_hw_render_callback,
-    retro_hw_render_context_negotiation_interface,
     retro_hw_render_context_negotiation_interface_vulkan,
     retro_hw_render_interface_vulkan,
     retro_vulkan_context,
@@ -64,16 +62,14 @@ from libretro.api.video import (
     retro_vulkan_wait_sync_index_t,
 )
 from libretro.ctypes import CStringArg, TypedFunctionPointer, TypedPointer, c_void_ptr
-from libretro.error import UnsupportedEnvCall
 
 from ..driver import (
-    ContextNegotiationVideoDriver,
     FrameBufferSpecial,
     RenderInterfaceVideoDriver,
     Screenshot,
     SoftwareMappedVideoDriver,
-    UnsupportedContextError,
 )
+from ..mixins import ContextNegotiationMixin, HardwareRenderMixin
 from ._typing import CBuffer, CData, ffi, vk
 
 _CONTEXTS = frozenset((HardwareContext.NONE, HardwareContext.VULKAN))
@@ -348,9 +344,10 @@ def _rotate_rgba32(
 
 @final
 class VulkanVideoDriver(
+    HardwareRenderMixin,
+    ContextNegotiationMixin[retro_hw_render_context_negotiation_interface_vulkan],
     SoftwareMappedVideoDriver,
     RenderInterfaceVideoDriver[retro_hw_render_interface_vulkan],
-    ContextNegotiationVideoDriver[retro_hw_render_context_negotiation_interface_vulkan],
 ):
     """
     A headless Vulkan video driver for hardware-rendered cores.
@@ -366,6 +363,9 @@ class VulkanVideoDriver(
     rather than falling back to CPU rendering;
     wrap it in another :class:`.VideoDriver` if you need fallback behavior.
     """
+
+    _negotiation_class = retro_hw_render_context_negotiation_interface_vulkan
+    _negotiation_type = ContextNegotiationInterfaceType.VULKAN
 
     def __init__(
         self,
@@ -415,11 +415,7 @@ class VulkanVideoDriver(
         self._pixel_format = PixelFormat.RGB1555
         self._rotation = Rotation.NONE
         self._system_av_info: retro_system_av_info | None = None
-        self._callback = retro_hw_render_callback(context_type=HardwareContext.NONE)
-        self._pending_context_destroy: retro_hw_context_reset_t | None = None
-        self._active = HardwareContext.NONE
         self._needs_reinit = True
-        self._negotiation: retro_hw_render_context_negotiation_interface_vulkan | None = None
 
         self._queue_lock = threading.RLock()
         self._loader: ctypes.CDLL | None = None
@@ -501,19 +497,13 @@ class VulkanVideoDriver(
         if self._system_av_info is None:
             raise RuntimeError("Cannot reinitialize video driver without system AV info from core")
 
-        if self._interface is not None:
-            context_destroy = self._pending_context_destroy or self._callback.context_destroy
-            if context_destroy:
-                context_destroy()
-
-        self._pending_context_destroy = None
+        self.destroy_hw_context()
         self.__destroy_vulkan()
 
-        if self._active == HardwareContext.VULKAN:
+        if self.active_context == HardwareContext.VULKAN:
             self.__init_vulkan(hardware=True)
             self._needs_reinit = False
-            if self._callback.context_reset:
-                self._callback.context_reset()
+            self._reset_context()
         else:
             # Like the OpenGL driver, software-rendered frames still go
             # through the graphics API: they're uploaded to a VkImage
@@ -531,7 +521,7 @@ class VulkanVideoDriver(
     @property
     @override
     def active_context(self) -> HardwareContext:
-        return self._active
+        return HardwareContext(self._callback.context_type)
 
     @property
     @override
@@ -540,22 +530,7 @@ class VulkanVideoDriver(
 
     @override
     def set_context(self, callback: retro_hw_render_callback) -> None:
-        if not isinstance(callback, retro_hw_render_callback):
-            raise TypeError(f"Expected a retro_hw_render_callback, got {type(callback).__name__}")
-
-        context_type = HardwareContext(callback.context_type)
-        if context_type not in _CONTEXTS:
-            raise UnsupportedContextError(
-                f"VulkanVideoDriver only supports NONE and VULKAN contexts, got {context_type}"
-            )
-
-        if self._interface is not None:
-            # Keep the active context's destroy callback so the next reinit
-            # can still notify the core, even though the new callback replaces it
-            self._pending_context_destroy = self._callback.context_destroy
-
-        self._callback = deepcopy(callback)
-        self._active = context_type
+        super().set_context(callback)
         self._needs_reinit = True
 
     @property
@@ -667,68 +642,10 @@ class VulkanVideoDriver(
             memory_flags=MemoryType.CACHED if self._staging_cached else MemoryType.NONE,
         )
 
-    @override
-    def destroy_hw_context(self) -> None:
-        if self._interface is None:
-            return
-
-        context_destroy = self._pending_context_destroy or self._callback.context_destroy
-        self._pending_context_destroy = None
-        if context_destroy:
-            context_destroy()
-
-        # The next reinit must not call context_destroy again.
-        # This must happen *after* the call above:
-        # ctypes function-pointer fields are views into the struct's memory,
-        # so nulling the field first would also null the captured value.
-        self._callback.context_destroy = None
-
     @property
     @override
     def hw_render_interface(self) -> retro_hw_render_interface_vulkan | None:
         return self._interface
-
-    @property
-    @override
-    def context_negotiation_interface(
-        self,
-    ) -> retro_hw_render_context_negotiation_interface_vulkan | None:
-        return self._negotiation
-
-    @context_negotiation_interface.setter
-    @override
-    def context_negotiation_interface(
-        self, interface: retro_hw_render_context_negotiation_interface_vulkan | None
-    ) -> None:
-        if interface is None:
-            self._negotiation = None
-            return
-
-        if (
-            isinstance(interface, retro_hw_render_context_negotiation_interface)
-            and interface.interface_type != ContextNegotiationInterfaceType.VULKAN
-        ):
-            raise UnsupportedEnvCall(
-                f"Expected a Vulkan negotiation interface, got type {interface.interface_type}"
-            )
-
-        if not isinstance(interface, retro_hw_render_context_negotiation_interface_vulkan):
-            raise TypeError(
-                "Expected a retro_hw_render_context_negotiation_interface_vulkan or None, "
-                f"got {type(interface).__name__}"
-            )
-
-        # Copied so that the core doesn't have to keep its struct alive
-        self._negotiation = deepcopy(interface)
-
-    @override
-    def context_negotiation_version(
-        self, interface_type: ContextNegotiationInterfaceType | int
-    ) -> int:
-        if interface_type != ContextNegotiationInterfaceType.VULKAN:
-            return 0
-
-        return self._negotiation_version
 
     @property
     def sync_indices(self) -> int:
@@ -817,7 +734,7 @@ class VulkanVideoDriver(
     def __create_instance(self, gipa_addr: int) -> None:
         # The negotiation interface only applies when the core requested
         # a Vulkan context; in software mode this driver renders privately
-        negotiation = self._negotiation if self._active == HardwareContext.VULKAN else None
+        negotiation = self._negotiation if self.active_context == HardwareContext.VULKAN else None
         app_name = b"libretro.py"
         engine_name = b"libretro.py"
         # Vulkan cores put a full VK_MAKE_VERSION value in version_major
@@ -948,7 +865,7 @@ class VulkanVideoDriver(
             self._gpu = gpus[self._gpu_index]
 
     def __create_device(self, gipa_addr: int) -> None:
-        negotiation = self._negotiation if self._active == HardwareContext.VULKAN else None
+        negotiation = self._negotiation if self.active_context == HardwareContext.VULKAN else None
         self._core_created_device = False
 
         if negotiation is not None:

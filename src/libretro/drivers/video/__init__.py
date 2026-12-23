@@ -12,6 +12,7 @@ Includes a software fallback and optional hardware-accelerated backends.
 import typing as _typing
 
 from .driver import *
+from .mixins import *
 from .multi import *
 from .opengl import *
 from .software import *

@@ -63,6 +63,7 @@ from ..driver import (
     Screenshot,
     UnsupportedContextError,
 )
+from ..mixins import HardwareRenderMixin
 from ..views import VideoViewsMixin
 
 _CONTEXTS = frozenset((HardwareContext.NONE, HardwareContext.OPENGL_CORE, HardwareContext.OPENGL))
@@ -228,7 +229,7 @@ def _warn_unhandled_gl_errors():
         warnings.warn(f"Core did not handle the following OpenGL errors: {error_string}")
 
 
-class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
+class ModernGlVideoDriver(HardwareRenderMixin, VideoViewsMixin, OpenGlVideoDriver):
     """
     A video driver that exposes an OpenGL context to the :term:`core`
     via :mod:`moderngl` and PyOpenGL.
@@ -324,11 +325,9 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
         self._varyings = tuple(varyings)
         self._max_gl_version = _validate_gl_version(max_gl_version, "max_gl_version")
         self._gl_version = _validate_gl_version(gl_version, "gl_version")
-        self._callback: retro_hw_render_callback | None = None
         self._pixel_format = PixelFormat.RGB1555
         self._system_av_info: retro_system_av_info | None = None
         self._shared = False
-        self._context_destroyed = False
         self._context: Context | None = None
         self._shader_program: moderngl.Program | None = None
         self._vao: VertexArray | None = None
@@ -456,29 +455,23 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
                 context_impl.__exit__(None, None, None)
 
     @override
-    def set_context(self, callback: retro_hw_render_callback) -> None:
-        if callback is None:
-            return None
+    def _check_context(self, callback: retro_hw_render_callback) -> None:
+        """
+        Refuse OpenGL core versions above :attr:`max_gl_version`.
 
-        if not isinstance(callback, retro_hw_render_callback):
-            raise TypeError(f"Expected a retro_hw_render_callback, got {type(callback).__name__}")
+        :param callback: The core's request.
+        :raises UnsupportedContextError: If the core asks for a newer version.
+        """
+        if callback.context_type != HardwareContext.OPENGL_CORE or self._max_gl_version is None:
+            return
 
-        context_type = HardwareContext(callback.context_type)
-        if context_type not in _CONTEXTS:
+        requested = (callback.version_major, callback.version_minor)
+        if requested > self._max_gl_version:
             raise UnsupportedContextError(
-                f"Unsupported hardware context: {context_type} (must be one of: {_CONTEXTS})"
+                f"Core requested an OpenGL {requested[0]}.{requested[1]} core context, "
+                f"but this driver offers at most "
+                f"{self._max_gl_version[0]}.{self._max_gl_version[1]}"
             )
-
-        if context_type == HardwareContext.OPENGL_CORE and self._max_gl_version is not None:
-            requested = (callback.version_major, callback.version_minor)
-            if requested > self._max_gl_version:
-                raise UnsupportedContextError(
-                    f"Core requested an OpenGL {requested[0]}.{requested[1]} core context, "
-                    f"but this driver offers at most "
-                    f"{self._max_gl_version[0]}.{self._max_gl_version[1]}"
-                )
-
-        self._callback = deepcopy(callback)
 
     @property
     def max_gl_version(self) -> tuple[int, int] | None:
@@ -562,8 +555,10 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
                     hw_width, hw_height = cast(tuple[int, int], self._hw_render_color.size)
                     self.__set_texcoord_scale(width / hw_width, height / hw_height)
                     # A hardware frame sits in its texture whichever way up
-                    # the core said it would render.
-                    self.__set_flip(not self._callback or not self._callback.bottom_left_origin)
+                    # the core said it would render,
+                    # when it requested the context that it rendered with.
+                    callback = self._live_callback or self._callback
+                    self.__set_flip(not callback.bottom_left_origin)
                 case memoryview():
                     self.__update_cpu_texture(data, width, height, pitch)
                     assert self._cpu_color is not None, (
@@ -642,27 +637,16 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
         if not self._system_av_info:
             raise RuntimeError("System AV info not set")
 
-        if self._callback:
-            context_type = HardwareContext(self._callback.context_type)
-            if context_type not in _CONTEXTS:
-                raise RuntimeError(f"Unsupported hardware context: {context_type}")
-        else:
-            context_type = HardwareContext.NONE
+        context_type = HardwareContext(self._callback.context_type)
+        assert context_type in _CONTEXTS, "set_context() should've refused it"
 
         # TODO: Honor cache_context; try to avoid reinitializing the context
         if self._context:
             self._context.clear_errors()
-            if self._callback and self._callback.context_destroy and not self._context_destroyed:
-                # If the core wants to clean up before the context is destroyed...
-                with self._context.debug_scope(
-                    "libretro.ModernGlVideoDriver.reinit.context_destroy"
-                ):
-                    self._callback.context_destroy()
-                    _warn_unhandled_gl_errors()
+            self.destroy_hw_context()
 
             # Destroy the OpenGL context and create a new one
             self.__release_objects()
-            self._context_destroyed = False
 
             if self._window:
                 self._window.destroy()
@@ -700,9 +684,6 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
                 _activate_context(self._window)
                 self._context = self._window.ctx
             case HardwareContext.OPENGL_CORE, type() as window_class:
-                assert self._callback is not None, (
-                    "Should've been set by the core, or else this branch wouldn't have been taken"
-                )
                 self._window = window_class(
                     title="libretro.py",
                     gl_version=self.__core_gl_version(),
@@ -720,9 +701,6 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
             case HardwareContext.OPENGL, None:
                 self._context = create_context(require=210, standalone=True, share=self._shared)
             case HardwareContext.OPENGL_CORE, None:
-                assert self._callback is not None, (
-                    "Should've been set by the core, or else this branch wouldn't have been taken"
-                )
                 major, minor = self.__core_gl_version()
                 ver = major * 100 + minor * 10
                 self._context = create_context(require=ver, standalone=True, share=self._shared)
@@ -760,7 +738,7 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
             # but a core whose very first frame is a duplicate never gets there,
             # so start with the one that frame would most likely have called for.
             self._flipped = None
-            self.__set_flip(not self._callback or not self._callback.bottom_left_origin)
+            self.__set_flip(not self._callback.bottom_left_origin)
 
             self._vbo = self._context.buffer(_VERTEXES)
             self._texcoord_scale = _FULL_TEXCOORD_SCALE
@@ -774,18 +752,17 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
             self._vao.label = "libretro.py Screen VAO"
 
             # TODO: Honor debug_context; enable debugging features if requested
-            if self._callback is not None and context_type != HardwareContext.NONE:
+            if context_type != HardwareContext.NONE:
                 # If the core specifically wants to render with the OpenGL API...
                 self.__init_hw_render()
 
-                if self._callback.context_reset:
-                    # If the core wants to set up resources after the context is created...
-                    self._context.clear_errors()
-                    with self._context.debug_scope(
-                        "libretro.ModernGlVideoDriver.reinit.context_reset"
-                    ):
-                        self._callback.context_reset()
-                        _warn_unhandled_gl_errors()
+                # The core may set up its resources now
+                self._context.clear_errors()
+                with self._context.debug_scope(
+                    "libretro.ModernGlVideoDriver.reinit.context_reset"
+                ):
+                    self._reset_context()
+                    _warn_unhandled_gl_errors()
 
     def __core_gl_version(self) -> tuple[int, int]:
         """
@@ -797,7 +774,6 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
         if self._gl_version is not None:
             return self._gl_version
 
-        assert self._callback is not None, "Only meaningful once the core has requested a context"
         return (self._callback.version_major, self._callback.version_minor)
 
     @property
@@ -813,7 +789,7 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
     @property
     @override
     def active_context(self) -> HardwareContext:
-        if self._context and self._callback:
+        if self._context:
             return HardwareContext(self._callback.context_type)
 
         return HardwareContext.NONE
@@ -1016,12 +992,10 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
 
     @override
     def destroy_hw_context(self) -> None:
-        if self._context and self._callback and self._callback.context_destroy:
+        if self._context and self._live_callback:
             with self._context.debug_scope("libretro.ModernGlVideoDriver.destroy_hw_context"):
-                self._callback.context_destroy()
+                super().destroy_hw_context()
                 _warn_unhandled_gl_errors()
-
-            self._context_destroyed = True
 
     def __get_framebuffer_size(self) -> tuple[int, int]:
         assert self._context is not None
@@ -1109,7 +1083,6 @@ class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
     def __init_hw_render(self):
         assert self._context is not None
         with self._context.debug_scope("libretro.ModernGlVideoDriver.__init_hw_render"):
-            assert self._callback is not None
             assert self._system_av_info is not None
 
             self.__release_hw_render()

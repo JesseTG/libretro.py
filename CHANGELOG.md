@@ -42,6 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `HardwareRenderVideoDriver`, `OpenGlVideoDriver` and `ContextNegotiationVideoDriver`.
   `CompositeEnvironmentDriver` refuses the environment calls
   of the protocols that a driver doesn't implement.
+- Added `HardwareRenderMixin` and `ContextNegotiationMixin`,
+  which implement what every graphics API has in common
+  for `HardwareRenderVideoDriver` and `ContextNegotiationVideoDriver`.
 - Added `AvDriver`, the protocol for drivers with a `system_av_info` property.
 - Added `create_shared_context`, `make_shared_context_current`
   and `destroy_shared_context` to `OpenGlVideoDriver`.
@@ -65,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and each of the others when the core requests its context.
 - `MultiVideoDriver.system_av_info` is now `None` until it's set,
   rather than raising `RuntimeError`.
+- `ModernGlVideoDriver.set_context` and `MultiVideoDriver.set_context`
+  now raise `TypeError` for `None`, as documented, rather than ignoring it.
 - Moved `VideoViewsDriver` to `libretro.drivers.video.driver`.
 
 ### Removed
@@ -77,9 +82,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT` now returns `false`
   with a driver that doesn't use OpenGL,
   rather than raising `NotImplementedError`.
+- `RETRO_ENVIRONMENT_SET_HW_RENDER` now returns `false`
+  for a context type that libretro.py doesn't know,
+  rather than raising `ValueError`.
 - With a `MultiVideoDriver`, `RETRO_ENVIRONMENT_SET_HW_RENDER` now returns `false`
   if the driver for the requested context refuses the request.
   It used to return `true`, and then `reinit` raised `UnsupportedContextError`.
+- `ModernGlVideoDriver` now calls the `context_destroy`
+  of the request that created the context,
+  even after the core requests another one.
+  It never called it for a core that switched to software rendering.
+- `ModernGlVideoDriver` no longer flips the frames of the current context
+  if the core requests one with another `bottom_left_origin`.
 - `MultiVideoDriver` now passes every `RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO`
   and `reinit` on to its driver, not just the first.
 - `RETRO_ENVIRONMENT_GET_CAN_DUPE` now works with a `MultiVideoDriver`
