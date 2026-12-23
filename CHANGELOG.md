@@ -58,6 +58,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     and `shared_context` to `OpenGlVideoDriver`.
 - **BREAKING:** Video drivers that can't rotate frames
   must raise `UnsupportedEnvCall` instead of `NotImplementedError`.
+- **BREAKING:** `MultiVideoDriver` now refuses
+  whatever the driver for the last requested context can't do.
+  This includes views, which it used to accept for any driver.
+- `MultiVideoDriver` now creates its driver for `HardwareContext.NONE` in its constructor,
+  and each of the others when the core requests its context.
+- `MultiVideoDriver.system_av_info` is now `None` until it's set,
+  rather than raising `RuntimeError`.
 - Moved `VideoViewsDriver` to `libretro.drivers.video.driver`.
 
 ### Removed
@@ -70,6 +77,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT` now returns `false`
   with a driver that doesn't use OpenGL,
   rather than raising `NotImplementedError`.
+- With a `MultiVideoDriver`, `RETRO_ENVIRONMENT_SET_HW_RENDER` now returns `false`
+  if the driver for the requested context refuses the request.
+  It used to return `true`, and then `reinit` raised `UnsupportedContextError`.
+- `MultiVideoDriver` now passes every `RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO`
+  and `reinit` on to its driver, not just the first.
+- `RETRO_ENVIRONMENT_GET_CAN_DUPE` now works with a `MultiVideoDriver`
+  before the core loads its content.
 
 ## [0.13.0] - 2026-12-17
 

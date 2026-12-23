@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Set
+from ctypes import Structure, c_bool, c_int, c_void_p, cast, pointer
 from typing import ClassVar, override
 
 from libretro.api import (
+    EnvironmentCall,
     HardwareContext,
     PixelFormat,
     Rotation,
@@ -13,13 +15,35 @@ from libretro.api import (
     retro_hw_render_callback,
     retro_system_av_info,
 )
+from libretro.ctypes import c_void_ptr
 from libretro.drivers import (
+    ArrayAudioDriver,
+    CompositeEnvironmentDriver,
     FrameBufferSpecial,
     HardwareRenderVideoDriver,
+    IterableInputDriver,
     Screenshot,
     UnsupportedContextError,
     VideoDriver,
 )
+
+
+def composite(video: VideoDriver) -> CompositeEnvironmentDriver:
+    """Return an environment driver with the given video driver."""
+    return CompositeEnvironmentDriver(
+        audio=ArrayAudioDriver(),
+        input=IterableInputDriver(),
+        video=video,
+    )
+
+
+def env_call(
+    env: CompositeEnvironmentDriver,
+    call: EnvironmentCall,
+    data: Structure | c_bool | c_int | c_void_p,
+) -> bool:
+    """Make an environment call as a core does, with a pointer to ``data``."""
+    return env.environment(call, cast(pointer(data), c_void_ptr))
 
 
 class PlainVideoDriver(VideoDriver):
@@ -136,3 +160,9 @@ class PlainHardwareVideoDriver(PlainVideoDriver, HardwareRenderVideoDriver):
     @override
     def destroy_hw_context(self) -> None:
         pass
+
+
+class PlainVulkanVideoDriver(PlainHardwareVideoDriver):
+    """A :class:`PlainHardwareVideoDriver` for Vulkan, without its protocols."""
+
+    CONTEXT = HardwareContext.VULKAN

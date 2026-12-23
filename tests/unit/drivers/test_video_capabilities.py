@@ -6,7 +6,7 @@ and for what :class:`.CompositeEnvironmentDriver` tells the core without them.
 from __future__ import annotations
 
 from collections.abc import Callable
-from ctypes import Structure, c_void_p, cast, pointer
+from ctypes import Structure, c_void_p
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,14 +21,10 @@ from libretro.api import (
     retro_hw_render_context_negotiation_interface_vulkan,
     retro_hw_shared_context,
 )
-from libretro.ctypes import c_void_ptr
 from libretro.drivers import (
-    ArrayAudioDriver,
     ArrayVideoDriver,
-    CompositeEnvironmentDriver,
     ContextNegotiationVideoDriver,
     HardwareRenderVideoDriver,
-    IterableInputDriver,
     MultiVideoDriver,
     OpenGlVideoDriver,
     RenderInterfaceVideoDriver,
@@ -38,7 +34,13 @@ from libretro.drivers import (
 )
 from libretro.error import UnsupportedEnvCall
 
-from .video_stand_ins import PlainHardwareVideoDriver, PlainVideoDriver
+from .video_stand_ins import (
+    PlainHardwareVideoDriver,
+    PlainVideoDriver,
+    PlainVulkanVideoDriver,
+    composite,
+    env_call,
+)
 
 if TYPE_CHECKING:
     from libretro.drivers.video.opengl.moderngl import ModernGlVideoDriver
@@ -68,20 +70,6 @@ def _vulkan() -> VulkanVideoDriver:
     from libretro.drivers.video.vulkan import VulkanVideoDriver
 
     return VulkanVideoDriver()
-
-
-def _env(video: VideoDriver) -> CompositeEnvironmentDriver:
-    return CompositeEnvironmentDriver(
-        audio=ArrayAudioDriver(),
-        input=IterableInputDriver(),
-        video=video,
-    )
-
-
-def _call(
-    env: CompositeEnvironmentDriver, call: EnvironmentCall, data: Structure | c_void_p
-) -> bool:
-    return env.environment(call, cast(pointer(data), c_void_ptr))
 
 
 @pytest.mark.parametrize(
@@ -161,23 +149,19 @@ def test_a_driver_without_the_protocol_refuses_the_call(
     call: EnvironmentCall, data: Structure | c_void_p
 ) -> None:
     before = bytes(data)
-    assert not _call(_env(ArrayVideoDriver()), call, data)
+    assert not env_call(composite(ArrayVideoDriver()), call, data)
     assert bytes(data) == before
 
 
 def test_shared_context_is_off_without_opengl() -> None:
-    assert not _env(ArrayVideoDriver()).hw_shared_context
+    assert not composite(ArrayVideoDriver()).hw_shared_context
 
 
 def test_opengl_callbacks_return_nothing_without_opengl() -> None:
     """RetroArch gives every core both callbacks, whatever the graphics API."""
-
-    class PlainVulkanVideoDriver(PlainHardwareVideoDriver):
-        CONTEXT = HardwareContext.VULKAN
-
     callback = retro_hw_render_callback(context_type=HardwareContext.VULKAN)
-    env = _env(PlainVulkanVideoDriver())
-    assert _call(env, EnvironmentCall.SET_HW_RENDER, callback)
+    env = composite(PlainVulkanVideoDriver())
+    assert env_call(env, EnvironmentCall.SET_HW_RENDER, callback)
 
     assert callback.get_current_framebuffer is not None
     assert callback.get_current_framebuffer() == 0
@@ -211,8 +195,8 @@ def test_negotiation_support_is_version_0_for_other_apis(
 ) -> None:
     query = retro_hw_render_context_negotiation_interface(interface_type, UNTOUCHED)
 
-    assert _call(
-        _env(_vulkan()),
+    assert env_call(
+        composite(_vulkan()),
         EnvironmentCall.GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT,
         query,
     )
@@ -223,8 +207,8 @@ def test_negotiation_support_is_version_0_for_other_apis(
 def test_vulkan_refuses_a_negotiation_interface_for_another_api() -> None:
     video = _vulkan()
 
-    assert not _call(
-        _env(video),
+    assert not env_call(
+        composite(video),
         EnvironmentCall.SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE,
         retro_hw_render_context_negotiation_interface(ContextNegotiationInterfaceType.D3D11, 1),
     )
