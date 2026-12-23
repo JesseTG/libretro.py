@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enabling Vulkan-only cores (e.g. Azahar) to run under libretro.py.
   Requires the new `libretro.py[vulkan]` extra
   and a Vulkan loader (MoltenVK on macOS).
+  Neither is loaded until Vulkan is first used.
 - Added ctypes bindings for the types in `libretro_vulkan.h`
   to `libretro.api.video`.
 - `VulkanVideoDriver` uploads software-rendered frames to a `VkImage`

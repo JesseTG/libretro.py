@@ -12,10 +12,15 @@ if not _typing.TYPE_CHECKING:
     # Star imports skip the drivers' lazy names, so forward them
 
     def __getattr__(name: str):
-        """Import :class:`.ModernGlVideoDriver` on first access."""
+        """Import :class:`.ModernGlVideoDriver` or :class:`.VulkanVideoDriver` on first access."""
         if name == "ModernGlVideoDriver":
             from .drivers.video import opengl
 
             return getattr(opengl, name)
+
+        if name == "VulkanVideoDriver":
+            from .drivers.video import vulkan
+
+            return getattr(vulkan, name)
 
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -58,6 +58,16 @@ def _new_moderngl_video_driver() -> VideoDriver:
     return ModernGlVideoDriver()
 
 
+def _new_vulkan_video_driver() -> VideoDriver:
+    # Imported here so that the Vulkan loader loads only when a core asks for Vulkan
+    try:
+        from .vulkan.driver import VulkanVideoDriver
+    except (ImportError, OSError) as e:  # The vulkan package or its loader doesn't work
+        raise UnsupportedContextError(f"Vulkan isn't available: {e}") from e
+
+    return VulkanVideoDriver()
+
+
 _default_driver_map: dict[HardwareContext, Callable[[], VideoDriver]] = {
     HardwareContext.NONE: ArrayVideoDriver
 }
@@ -66,12 +76,8 @@ if find_spec("moderngl") and find_spec("OpenGL"):  # Finds them without importin
     _default_driver_map[HardwareContext.OPENGL_CORE] = _new_moderngl_video_driver
     _default_driver_map[HardwareContext.OPENGL] = _new_moderngl_video_driver
 
-try:
-    from libretro.drivers.video.vulkan import VulkanVideoDriver
-
-    _default_driver_map[HardwareContext.VULKAN] = VulkanVideoDriver
-except (ImportError, OSError):
-    VulkanVideoDriver = None
+if find_spec("vulkan"):  # Importing it would load the Vulkan loader
+    _default_driver_map[HardwareContext.VULKAN] = _new_vulkan_video_driver
 
 DEFAULT_DRIVER_MAP: DriverMap = MappingProxyType(_default_driver_map)
 """
@@ -89,9 +95,11 @@ They are as follows:
     so cores that don't use OpenGL never load them.
 
 :attr:`~.HardwareContext.VULKAN`
-    Mapped to :class:`~libretro.drivers.video.vulkan.driver.VulkanVideoDriver`
-    if the :py:mod:`vulkan` package
-    and a Vulkan loader library are installed, absent if not.
+    Mapped to a function that returns a new :class:`.VulkanVideoDriver`
+    if the :py:mod:`vulkan` package is installed, absent if not.
+    The function imports the driver on its first call,
+    so cores that don't use Vulkan never load the Vulkan loader.
+    Without a working loader, it raises :class:`.UnsupportedContextError`.
 
 :class:`.VideoDriver` s for other graphics APIs have not yet been implemented.
 """
@@ -145,6 +153,8 @@ class MultiVideoDriver(
           and the others when the core requests their contexts.
           Each may return any kind of video driver;
           a hardware-rendering one also works for :attr:`.HardwareContext.NONE`.
+          Or it may raise :class:`.UnsupportedContextError`
+          to refuse the core's request.
 
         :param preferred: The initial :attr:`preferred_context`.
 
@@ -326,6 +336,7 @@ class MultiVideoDriver(
         :raises TypeError: If ``callback`` is not a :class:`.retro_hw_render_callback`,
             or if the context's entry in the driver map didn't return a video driver.
         :raises UnsupportedContextError: If the driver map has no entry for the context,
+            if the entry raises it,
             or if its driver refuses the request or the current :attr:`pixel_format`.
         """
         if not isinstance(callback, retro_hw_render_callback):
@@ -579,7 +590,12 @@ class MultiVideoDriver(
             return requested.context_negotiation_version(interface_type)
 
         # Cores ask before they request a context, so ask throwaway drivers
-        drivers = [self._drivers[c]() for c in _NEGOTIATED_CONTEXTS if c in self._drivers]
+        drivers: list[VideoDriver] = []
+        for context in _NEGOTIATED_CONTEXTS:
+            if context in self._drivers:
+                with suppress(UnsupportedContextError):  # Its factory can't make one here
+                    drivers.append(self._drivers[context]())
+
         versions = [
             driver.context_negotiation_version(interface_type)
             for driver in drivers

@@ -142,7 +142,7 @@ def test_vulkan_driver_registered_when_available():
     from libretro.drivers.video.vulkan import VulkanVideoDriver
 
     assert HardwareContext.VULKAN in DEFAULT_DRIVER_MAP
-    assert DEFAULT_DRIVER_MAP[HardwareContext.VULKAN] is VulkanVideoDriver
+    assert isinstance(DEFAULT_DRIVER_MAP[HardwareContext.VULKAN](), VulkanVideoDriver)
 
 
 def test_negotiation_support_false_without_vulkan_driver():

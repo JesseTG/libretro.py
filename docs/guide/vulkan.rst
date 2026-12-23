@@ -50,6 +50,8 @@ When the ``vulkan`` extra is installed,
 :attr:`.HardwareContext.VULKAN` to :class:`.VulkanVideoDriver`,
 so a default :class:`.Session` will use it
 whenever a core requests a Vulkan context.
+The Vulkan loader isn't loaded until then,
+and without one the core's request is refused.
 To use it explicitly::
 
     from libretro.drivers.video.vulkan import VulkanVideoDriver

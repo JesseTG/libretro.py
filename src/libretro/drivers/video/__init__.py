@@ -20,13 +20,18 @@ from .views import *
 from .vulkan import *
 
 if not _typing.TYPE_CHECKING:
-    # Star imports skip opengl's lazy names, so forward them
+    # Star imports skip opengl's and vulkan's lazy names, so forward them
 
     def __getattr__(name: str):
-        """Import :class:`.ModernGlVideoDriver` on first access."""
+        """Import :class:`.ModernGlVideoDriver` or :class:`.VulkanVideoDriver` on first access."""
         if name == "ModernGlVideoDriver":
             from . import opengl
 
             return getattr(opengl, name)
+
+        if name == "VulkanVideoDriver":
+            from . import vulkan
+
+            return getattr(vulkan, name)
 
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
