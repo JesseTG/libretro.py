@@ -8,6 +8,7 @@ Software-rendered :class:`.VideoDriver` that stores frames in an :class:`~array.
 """
 
 from array import array
+from collections.abc import Iterable, Set
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import override
@@ -15,7 +16,9 @@ from warnings import warn
 
 from libretro.api.av import retro_game_geometry, retro_system_av_info
 from libretro.api.video import PixelFormat, Rotation
+from libretro.error import UnsupportedEnvCall
 
+from .._utils import check_pixel_formats, to_xrgb8888
 from ..driver import FrameBufferSpecial, Screenshot
 from ..views import VideoViewsMixin
 
@@ -25,10 +28,6 @@ class FramebufferDimensions:
     width: int
     height: int
     pitch: int
-
-    @property
-    def length(self) -> int:
-        return self.height * self.pitch
 
 
 class ArrayVideoDriver(VideoViewsMixin):
@@ -43,11 +42,20 @@ class ArrayVideoDriver(VideoViewsMixin):
     # TODO: Implement SoftwareMappedVideoDriver by returning a pointer to the internal frame buffer,
     # and reinitializing it if the size has changed
 
-    def __init__(self):
-        """Initialize the video driver."""
+    def __init__(self, *, pixel_formats: Iterable[PixelFormat] | None = None):
+        """
+        Initialize the video driver.
+
+        :param pixel_formats: The pixel formats to accept from the core,
+            or :obj:`None` for all of the standard-dynamic-range ones.
+            Leave some out to test how a core copes without them.
+        :raises TypeError: If ``pixel_formats`` has anything but :class:`.PixelFormat` s.
+        :raises ValueError: If this driver can't draw one of the ``pixel_formats``.
+        """
         super().__init__()
         self._frame: array[int] | None = None
         self._pixel_format: PixelFormat = PixelFormat.RGB1555
+        self._supported_pixel_formats = check_pixel_formats(pixel_formats)
         self._system_av_info: retro_system_av_info | None = None
         self._rotation: Rotation = Rotation.NONE
         self._frame_dims: FramebufferDimensions | None = None
@@ -127,11 +135,11 @@ class ArrayVideoDriver(VideoViewsMixin):
     @pixel_format.setter
     @override
     def pixel_format(self, format: PixelFormat) -> None:
-        if format not in PixelFormat:
-            raise ValueError(f"Invalid pixel format: {format}")
-
         if not isinstance(format, PixelFormat):
             raise TypeError(f"Expected a PixelFormat, got {type(format).__name__}")
+
+        if format not in self._supported_pixel_formats:
+            raise UnsupportedEnvCall(f"Unsupported pixel format: {format!r}")
 
         if self._pixel_format != format:
             # If the pixel format has changed, recreate the frame buffer
@@ -139,13 +147,24 @@ class ArrayVideoDriver(VideoViewsMixin):
 
         self._pixel_format = format
 
+    @property
+    @override
+    def supported_pixel_formats(self) -> Set[PixelFormat]:
+        return self._supported_pixel_formats
+
     @override
     def screenshot(self, prerotate: bool = True) -> Screenshot | None:
         if not (self._frame and self._frame_dims):
             return None
 
-        last_frame_length = self._frame_dims.length
-        screen = self._frame[:last_frame_length]
+        frame = to_xrgb8888(
+            memoryview(self._frame),
+            self._frame_dims.width,
+            self._frame_dims.height,
+            self._frame_dims.pitch,
+            self._pixel_format,
+        )
+        screen = array("B", bytes(frame))
         screen_out = bytearray(self._frame_dims.width * self._frame_dims.height * 4)
         pixel_buf = array("B", (0, 0, 0, 255))
 
@@ -175,49 +194,17 @@ class ArrayVideoDriver(VideoViewsMixin):
                 delta_y = -4
                 is_sideways = True
 
-        # Copy from input buffer to output buffer, converting the pixel format
-        #   and taking into account rotation (if prerotate is True).
-        if self._pixel_format == PixelFormat.XRGB8888:
-            for y in range(self._frame_dims.height):
-                i = y * self._frame_dims.pitch
-                o = start_y + y * delta_y
-                for _ in range(self._frame_dims.width):
-                    next_i = i + 3
-                    pixel_buf[2::-1] = screen[i:next_i]
-                    screen_out[o : o + 4] = pixel_buf
-                    i = next_i + 1
-                    o += delta_x
-        elif self._pixel_format == PixelFormat.RGB565:
-            for y in range(self._frame_dims.height):
-                i = y * self._frame_dims.pitch
-                o = start_y + y * delta_y
-                for _ in range(self._frame_dims.width):
-                    next_i = i + 2
-                    b, r = screen[i:next_i]
-                    g = ((b & 0xE0) >> 3) | ((r & 0x07) << 5)
-                    b = (b & 0x1F) << 3
-                    pixel_buf[0] = (r & 0xF8) | (r >> 5)
-                    pixel_buf[1] = g | (g >> 6)
-                    pixel_buf[2] = b | (b >> 5)
-                    screen_out[o : o + 4] = pixel_buf
-                    i = next_i
-                    o += delta_x
-        elif self._pixel_format == PixelFormat.RGB1555:
-            for y in range(self._frame_dims.height):
-                i = y * self._frame_dims.pitch
-                o = start_y + y * delta_y
-                for _ in range(self._frame_dims.width):
-                    next_i = i + 2
-                    b, g = screen[i:next_i]
-                    r = (g & 0x7C) << 1
-                    g = ((b & 0xE0) >> 2) | ((g & 0x03) << 6)
-                    b = (b & 0x1F) << 3
-                    pixel_buf[0] = r | (r >> 5)
-                    pixel_buf[1] = g | (g >> 5)
-                    pixel_buf[2] = b | (b >> 5)
-                    screen_out[o : o + 4] = pixel_buf
-                    i = next_i
-                    o += delta_x
+        # Copy from input buffer to output buffer,
+        #   taking into account rotation (if prerotate is True).
+        i = 0
+        for y in range(self._frame_dims.height):
+            o = start_y + y * delta_y
+            for _ in range(self._frame_dims.width):
+                next_i = i + 3
+                pixel_buf[2::-1] = screen[i:next_i]
+                screen_out[o : o + 4] = pixel_buf
+                i = next_i + 1
+                o += delta_x
 
         # Swap width and height if buffer is rotated 90 or 270 degrees.
         if is_sideways:

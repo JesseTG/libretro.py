@@ -551,6 +551,9 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
         if not fmt:
             raise ValueError("RETRO_ENVIRONMENT_SET_PIXEL_FORMAT doesn't accept NULL")
 
+        if fmt[0] not in self._video.supported_pixel_formats:
+            return False
+
         self._video.pixel_format = PixelFormat(fmt[0])
         return True
 

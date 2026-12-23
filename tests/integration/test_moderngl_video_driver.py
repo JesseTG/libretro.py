@@ -30,7 +30,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from libretro.drivers.video.driver import FrameBufferSpecial
+from libretro.api.video import HardwareContext, PixelFormat
+from libretro.drivers import ArrayVideoDriver, FrameBufferSpecial, Screenshot
 from libretro.session import Session
 
 from .conftest import SampleCoreLoader
@@ -282,6 +283,39 @@ def test_every_frame_comes_out_the_right_way_up(frames: list[_Frame]) -> None:
             f"Frame #{frame.index} ({frame.kind}, {frame.width}x{frame.height}) "
             f"is not the right way up: {frame.corners}"
         )
+
+
+@pytest.mark.parametrize(
+    ("category", "name", "pixel_format"),
+    [
+        ("video", "software_rendering", PixelFormat.XRGB8888),
+        ("input", "button_test", PixelFormat.RGB565),
+        ("tests", "test_advanced", PixelFormat.RGB1555),
+    ],
+)
+def test_software_cores_look_the_same_as_in_software(
+    load_core: SampleCoreLoader, category: str, name: str, pixel_format: PixelFormat
+) -> None:
+    """
+    A core that never asks for OpenGL gets the same picture as with :class:`.ArrayVideoDriver`.
+
+    Regression test: the driver could only draw XRGB8888 frames.
+    """
+    core = load_core(category, name)
+    shots: list[Screenshot] = []
+    for driver in (ArrayVideoDriver(), ModernGlVideoDriver()):
+        with Session(core, None, video={HardwareContext.NONE: lambda d=driver: d}) as session:
+            for _ in range(3):
+                session.run()
+
+            shot = session.video.screenshot()
+            assert shot is not None
+            shots.append(shot)
+
+    software, opengl = shots
+    assert opengl.pixel_format == pixel_format
+    assert opengl == software
+    assert len(set(opengl.data.cast("I"))) > 1, "A flat frame proves little"
 
 
 def test_a_cap_below_the_request_refuses_the_context(load_core: SampleCoreLoader) -> None:

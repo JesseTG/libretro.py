@@ -641,22 +641,46 @@ def test_same_driver_for_two_contexts_is_never_shut_down() -> None:
     assert gl.log == ["reinit", "OPENGL_CORE", "reinit", "NONE", "reinit"]
 
 
-def test_refused_pixel_format_keeps_the_old_one() -> None:
-    class Picky(PlainVideoDriver):
-        @property
-        @override
-        def pixel_format(self) -> PixelFormat:
-            return PixelFormat.RGB1555
+def test_pixel_formats_are_what_the_requested_driver_supports() -> None:
+    class Picky(GlVideoDriver):
+        PIXEL_FORMATS = frozenset((PixelFormat.XRGB8888,))
 
-        @pixel_format.setter
-        @override
-        def pixel_format(self, format: PixelFormat) -> None:
-            raise UnsupportedEnvCall("Only RGB1555")
+    multi = MultiVideoDriver({NONE: ArrayVideoDriver, OPENGL_CORE: Picky})
+    multi.pixel_format = PixelFormat.XRGB8888
+    multi.system_av_info = _av_info()
+    multi.set_context(_request(OPENGL_CORE))
+    assert multi.supported_pixel_formats == {PixelFormat.XRGB8888}
 
-    multi = MultiVideoDriver({NONE: Picky})
     env = composite(multi)
-    assert not env_call(env, EnvironmentCall.SET_PIXEL_FORMAT, c_int(PixelFormat.XRGB8888))
-    assert multi.pixel_format == PixelFormat.RGB1555
+    assert not env_call(env, EnvironmentCall.SET_PIXEL_FORMAT, c_int(PixelFormat.RGB565))
+    assert multi.pixel_format == PixelFormat.XRGB8888
+
+
+def test_refuses_a_driver_without_the_current_pixel_format() -> None:
+    class Picky(GlVideoDriver):
+        PIXEL_FORMATS = frozenset((PixelFormat.XRGB8888,))
+
+    picky = Picky()
+    multi = MultiVideoDriver({NONE: ArrayVideoDriver, OPENGL_CORE: lambda: picky})
+    env = composite(multi)
+    assert env_call(env, EnvironmentCall.SET_PIXEL_FORMAT, c_int(PixelFormat.RGB565))
+
+    assert not env_call(env, EnvironmentCall.SET_HW_RENDER, _request(OPENGL_CORE))
+    assert picky.log == []
+    assert multi.supported_pixel_formats == ArrayVideoDriver().supported_pixel_formats
+
+    assert env_call(env, EnvironmentCall.SET_PIXEL_FORMAT, c_int(PixelFormat.XRGB8888))
+    assert env_call(env, EnvironmentCall.SET_HW_RENDER, _request(OPENGL_CORE))
+
+
+def test_every_driver_takes_the_default_pixel_format() -> None:
+    """The core never asked for it, so there's nothing to refuse."""
+
+    class Picky(GlVideoDriver):
+        PIXEL_FORMATS = frozenset((PixelFormat.XRGB8888,))
+
+    env = composite(MultiVideoDriver({NONE: ArrayVideoDriver, OPENGL_CORE: Picky}))
+    assert env_call(env, EnvironmentCall.SET_HW_RENDER, _request(OPENGL_CORE))
 
 
 def test_unsupported_context_error_is_what_direct_callers_get() -> None:

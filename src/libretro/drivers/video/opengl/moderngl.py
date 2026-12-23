@@ -19,7 +19,7 @@ import struct
 import sys
 import warnings
 from array import array
-from collections.abc import Callable, Iterator, Sequence, Set
+from collections.abc import Callable, Iterable, Iterator, Sequence, Set
 from copy import deepcopy
 from ctypes.util import find_library
 from functools import cache
@@ -57,6 +57,7 @@ from libretro.api.video import (
 )
 from libretro.error import UnsupportedEnvCall
 
+from .._utils import check_pixel_formats, to_xrgb8888
 from ..driver import (
     FrameBufferSpecial,
     OpenGlVideoDriver,
@@ -248,6 +249,7 @@ class ModernGlVideoDriver(HardwareRenderMixin, VideoViewsMixin, OpenGlVideoDrive
         window: str | None = None,
         max_gl_version: tuple[int, int] | None = None,
         gl_version: tuple[int, int] | None = None,
+        pixel_formats: Iterable[PixelFormat] | None = None,
         # TODO: Add ability to configure the OpenGL message callback
         # TODO: Add ability to configure the OpenGL debug group
     ):
@@ -293,9 +295,15 @@ class ModernGlVideoDriver(HardwareRenderMixin, VideoViewsMixin, OpenGlVideoDrive
             which some frontends do.
             Whether the driver honors an exact version is up to the platform's OpenGL implementation;
             check :attr:`moderngl.Context.version_code` on :attr:`context` to be sure.
+        :param pixel_formats: The pixel formats to accept from the core,
+            or :obj:`None` for all of the standard-dynamic-range ones.
+            Leave some out to test how a core copes without them.
+            Only affects software-rendered frames.
         :raises TypeError: If ``max_gl_version`` or ``gl_version``
-            is neither :obj:`None` nor a pair of :class:`int`.
-        :raises ValueError: If either component of ``max_gl_version`` or ``gl_version`` is negative.
+            is neither :obj:`None` nor a pair of :class:`int`,
+            or if ``pixel_formats`` has anything but :class:`.PixelFormat` s.
+        :raises ValueError: If either component of ``max_gl_version`` or ``gl_version`` is negative,
+            or if this driver can't draw one of the ``pixel_formats``.
         """
         super().__init__()
         package_files = resources.files(modules[__name__].__package__)
@@ -326,6 +334,7 @@ class ModernGlVideoDriver(HardwareRenderMixin, VideoViewsMixin, OpenGlVideoDrive
         self._max_gl_version = _validate_gl_version(max_gl_version, "max_gl_version")
         self._gl_version = _validate_gl_version(gl_version, "gl_version")
         self._pixel_format = PixelFormat.RGB1555
+        self._supported_pixel_formats = check_pixel_formats(pixel_formats)
         self._system_av_info: retro_system_av_info | None = None
         self._shared = False
         self._context: Context | None = None
@@ -827,14 +836,15 @@ class ModernGlVideoDriver(HardwareRenderMixin, VideoViewsMixin, OpenGlVideoDrive
         if not isinstance(format, PixelFormat):
             raise TypeError(f"Expected a PixelFormat, got {type(format).__name__}")
 
-        if format not in PixelFormat:
-            raise ValueError(f"Invalid pixel format: {format}")
+        if format not in self._supported_pixel_formats:
+            raise UnsupportedEnvCall(f"Unsupported pixel format: {format!r}")
 
-        if self._pixel_format != format:
-            self._pixel_format = format
-            if self._cpu_color:
-                self._cpu_color.release()
-                self._cpu_color = None
+        self._pixel_format = format
+
+    @property
+    @override
+    def supported_pixel_formats(self) -> Set[PixelFormat]:
+        return self._supported_pixel_formats
 
     @property
     @override
@@ -1112,12 +1122,14 @@ class ModernGlVideoDriver(HardwareRenderMixin, VideoViewsMixin, OpenGlVideoDrive
             if self._hw_render_depth:
                 self._hw_render_depth.label = "libretro.py Hardware Rendering FBO Depth Attachment"
 
-    def __update_cpu_texture(self, data: memoryview[int], width: int, height: int, _pitch: int):
+    def __update_cpu_texture(self, data: memoryview[int], width: int, height: int, pitch: int):
         assert self._context is not None
+        # moderngl can't upload packed pixels, or rows with padding
+        frame = to_xrgb8888(data, width, height, pitch, self._pixel_format)
         with self._context.debug_scope("libretro.ModernGlVideoDriver.__update_cpu_texture"):
             if self._cpu_color and self._cpu_color.size == (width, height):
                 # If we have a texture for CPU-rendered output, and it's the right size...
-                self._cpu_color.write(data)
+                self._cpu_color.write(frame)
             else:
                 if self._cpu_color:
                     self._cpu_color.release()
@@ -1125,29 +1137,8 @@ class ModernGlVideoDriver(HardwareRenderMixin, VideoViewsMixin, OpenGlVideoDrive
                 self._cpu_color = None
 
                 # Equivalent to glGenTextures, glBindTexture, glTexImage2D, and glTexParameteri
-                match self._pixel_format:
-                    case PixelFormat.XRGB8888:
-                        self._cpu_color = self._context.texture(
-                            (width, height), 4, data
-                        )  # GL_RGBA8
-                        self._cpu_color.swizzle = "BGR1"
-                    case PixelFormat.RGB565:
-                        GL_RGB565 = 0x8D62
-                        self._cpu_color = self._context.texture(
-                            (width, height), 3, data, internal_format=GL_RGB565
-                        )
-                        # moderngl can't natively express GL_RGB565
-                    case PixelFormat.RGB1555:
-                        GL_RGB5 = 0x8050
-                        self._cpu_color = self._context.texture(
-                            (width, height), 3, data, internal_format=GL_RGB5
-                        )
-                        # moderngl can't natively express GL_RGB5
-                    case _:
-                        # The 10-bit formats have no texture mapping here yet;
-                        # fail loudly instead of leaving self._cpu_color unset
-                        raise ValueError(f"{self._pixel_format!r} frames aren't supported")
-
+                self._cpu_color = self._context.texture((width, height), 4, frame)  # GL_RGBA8
+                self._cpu_color.swizzle = "BGR1"
                 self._cpu_color.label = "libretro.py CPU-Rendered Frame"
 
 

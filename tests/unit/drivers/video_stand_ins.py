@@ -26,6 +26,7 @@ from libretro.drivers import (
     UnsupportedContextError,
     VideoDriver,
 )
+from libretro.error import UnsupportedEnvCall
 
 
 def composite(video: VideoDriver) -> CompositeEnvironmentDriver:
@@ -48,6 +49,8 @@ def env_call(
 
 class PlainVideoDriver(VideoDriver):
     """Implements :class:`.VideoDriver` and nothing else."""
+
+    PIXEL_FORMATS: ClassVar[Set[PixelFormat]] = frozenset(PixelFormat)
 
     def __init__(self) -> None:
         super().__init__()
@@ -93,7 +96,15 @@ class PlainVideoDriver(VideoDriver):
     @pixel_format.setter
     @override
     def pixel_format(self, format: PixelFormat) -> None:
+        if format not in self.PIXEL_FORMATS:
+            raise UnsupportedEnvCall(f"Unsupported pixel format: {format!r}")
+
         self._pixel_format = format
+
+    @property
+    @override
+    def supported_pixel_formats(self) -> Set[PixelFormat]:
+        return self.PIXEL_FORMATS
 
     @property
     @override

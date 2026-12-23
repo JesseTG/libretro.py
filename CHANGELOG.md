@@ -49,9 +49,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `create_shared_context`, `make_shared_context_current`
   and `destroy_shared_context` to `OpenGlVideoDriver`.
   `ModernGlVideoDriver` refuses all three for now.
+- Added a `pixel_formats` parameter
+  to `ArrayVideoDriver`, `ModernGlVideoDriver` and `VulkanVideoDriver`,
+  so that cores can be tested without some of them.
+- Every built-in video driver can now draw `XRGB2101010` frames.
 
 ### Changed
 
+- **BREAKING:** Added `supported_pixel_formats` to `VideoDriver`.
+  Custom video drivers must implement it.
 - **BREAKING:** Moved these members of `VideoDriver` to the new protocols:
   - `get_software_framebuffer` to `SoftwareMappedVideoDriver`.
   - `hw_render_interface` to `RenderInterfaceVideoDriver`.
@@ -98,6 +104,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and `reinit` on to its driver, not just the first.
 - `RETRO_ENVIRONMENT_GET_CAN_DUPE` now works with a `MultiVideoDriver`
   before the core loads its content.
+- `RETRO_ENVIRONMENT_SET_PIXEL_FORMAT` now returns `false`
+  for a format that the video driver can't draw,
+  such as `HDR10_2101010` and `SCRGB_RGBA16F`.
+  It used to return `true`, and then drawing failed.
+  It also raised `ValueError` for formats that libretro.py doesn't know.
+- Fixed `ModernGlVideoDriver` raising an error for every software-rendered frame
+  in `RGB1555` or `RGB565`, and for those with padding between their rows.
 - Fixed `ArrayVideoDriver`'s screenshots when the core rotates the screen by 90 degrees.
   Their pixels were out of place, with 4 bytes too many.
 - Fixed `ArrayVideoDriver`'s screenshots being garbled

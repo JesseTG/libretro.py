@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import ctypes
 import threading
-from collections.abc import Callable, Set
+from collections.abc import Callable, Iterable, Set
 from contextlib import suppress
 from copy import deepcopy
 from ctypes import (
@@ -62,7 +62,9 @@ from libretro.api.video import (
     retro_vulkan_wait_sync_index_t,
 )
 from libretro.ctypes import CStringArg, TypedFunctionPointer, TypedPointer, c_void_ptr
+from libretro.error import UnsupportedEnvCall
 
+from .._utils import check_pixel_formats
 from ..driver import (
     FrameBufferSpecial,
     RenderInterfaceVideoDriver,
@@ -108,6 +110,7 @@ _PIXEL_FORMAT_TO_VK: dict[PixelFormat, int] = {
     PixelFormat.XRGB8888: _VK_FORMAT_B8G8R8A8_UNORM,
     PixelFormat.RGB565: _VK_FORMAT_R5G6B5_UNORM_PACK16,
     PixelFormat.RGB1555: _VK_FORMAT_A1R5G5B5_UNORM_PACK16,
+    PixelFormat.XRGB2101010: _VK_FORMAT_A2R10G10B10_UNORM_PACK32,
 }
 
 _LOADER_NAMES = ("libvulkan.so.1", "vulkan-1.dll", "libvulkan.dylib", "libvulkan.1.dylib")
@@ -373,6 +376,7 @@ class VulkanVideoDriver(
         sync_indices: int = 2,
         gpu_index: int = 0,
         negotiation_version: int = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
+        pixel_formats: Iterable[PixelFormat] | None = None,
     ):
         """
         Initialize the driver without creating any Vulkan objects;
@@ -385,10 +389,16 @@ class VulkanVideoDriver(
         :param negotiation_version: The version of the Vulkan context negotiation
             interface that this driver exposes and honors.
             Lower it to test a core against version 1 frontends.
+        :param pixel_formats: The pixel formats to accept from the core,
+            or :obj:`None` for all of the standard-dynamic-range ones.
+            Leave some out to test how a core copes without them.
+            Only affects software-rendered frames.
 
+        :raises TypeError: If ``pixel_formats`` has anything but :class:`.PixelFormat` s.
         :raises ValueError: If ``sync_indices`` is not between 1 and 32,
             if ``gpu_index`` is negative,
-            or if ``negotiation_version`` is not a supported version.
+            if ``negotiation_version`` is not a supported version,
+            or if this driver can't draw one of the ``pixel_formats``.
         """
         super().__init__()
         if not (1 <= sync_indices <= 32):
@@ -413,6 +423,7 @@ class VulkanVideoDriver(
         self._negotiation_version = negotiation_version
 
         self._pixel_format = PixelFormat.RGB1555
+        self._supported_pixel_formats = check_pixel_formats(pixel_formats)
         self._rotation = Rotation.NONE
         self._system_av_info: retro_system_av_info | None = None
         self._needs_reinit = True
@@ -565,10 +576,15 @@ class VulkanVideoDriver(
         if not isinstance(format, PixelFormat):
             raise TypeError(f"Expected a PixelFormat, got {type(format).__name__}")
 
-        if format not in PixelFormat:
-            raise ValueError(f"Invalid pixel format: {format}")
+        if format not in self._supported_pixel_formats:
+            raise UnsupportedEnvCall(f"Unsupported pixel format: {format!r}")
 
         self._pixel_format = format
+
+    @property
+    @override
+    def supported_pixel_formats(self) -> Set[PixelFormat]:
+        return self._supported_pixel_formats
 
     @property
     @override
@@ -624,10 +640,6 @@ class VulkanVideoDriver(
         if self._device is None:
             return None
 
-        vk_format = _PIXEL_FORMAT_TO_VK.get(self._pixel_format)
-        if vk_format is None:
-            return None
-
         # The staging buffer is host-visible Vulkan memory kept persistently
         # mapped with vkMapMemory, so the core can render directly into it
         self.__ensure_staging_buffer(width, height)
@@ -636,7 +648,7 @@ class VulkanVideoDriver(
             data=int(ffi.cast("uintptr_t", ffi.from_buffer(self._staging_map))),
             width=width,
             height=height,
-            pitch=width * _CAPTURABLE_FORMATS[vk_format],
+            pitch=width * self._pixel_format.bytes_per_pixel,
             format=self._pixel_format,
             access_flags=flags,
             memory_flags=MemoryType.CACHED if self._staging_cached else MemoryType.NONE,
@@ -1197,10 +1209,7 @@ class VulkanVideoDriver(
         if self._device is None:
             raise RuntimeError("Vulkan is not initialized; can't upload a software-rendered frame")
 
-        vk_format = _PIXEL_FORMAT_TO_VK.get(self._pixel_format)
-        if vk_format is None:
-            raise RuntimeError(f"{self._pixel_format} has no Vulkan format equivalent")
-
+        vk_format = _PIXEL_FORMAT_TO_VK[self._pixel_format]
         row_bytes = width * _CAPTURABLE_FORMATS[vk_format]
         if not self.__can_copy_images(vk_format):
             # MoltenVK has no 16-bit color formats on Intel and AMD Macs,

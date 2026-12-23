@@ -203,7 +203,8 @@ class VideoDriver(AvDriver, Protocol):
         It's :attr:`.PixelFormat.RGB1555` until the core asks for another.
 
         :raises TypeError: If trying to set a value that isn't a :class:`.PixelFormat`.
-        :raises UnsupportedEnvCall: If set to a format that this driver doesn't support.
+        :raises UnsupportedEnvCall: If set to a format
+            that isn't in :attr:`~.VideoDriver.supported_pixel_formats`.
 
         .. note::
 
@@ -214,6 +215,18 @@ class VideoDriver(AvDriver, Protocol):
     @pixel_format.setter
     @abstractmethod
     def pixel_format(self, format: PixelFormat) -> None: ...
+
+    @property
+    @abstractmethod
+    def supported_pixel_formats(self) -> Set[PixelFormat]:
+        """
+        The formats that the core may set :attr:`~.VideoDriver.pixel_format` to.
+
+        Doesn't need to include :attr:`.PixelFormat.RGB1555`,
+        but every driver must draw frames in that format
+        for cores that never ask for one.
+        """
+        ...
 
     @property
     @abstractmethod

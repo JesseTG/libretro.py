@@ -319,7 +319,7 @@ class MultiVideoDriver(
         :raises TypeError: If ``callback`` is not a :class:`.retro_hw_render_callback`,
             or if the context's entry in the driver map didn't return a video driver.
         :raises UnsupportedContextError: If the driver map has no entry for the context,
-            or if its driver refuses the request.
+            or if its driver refuses the request or the current :attr:`pixel_format`.
         """
         if not isinstance(callback, retro_hw_render_callback):
             raise TypeError(f"Expected a retro_hw_render_callback, got {type(callback).__name__}")
@@ -338,6 +338,14 @@ class MultiVideoDriver(
             driver = self._current  # The core changed its mind before the switch
         else:
             driver = self.__new_driver(context)
+
+        if (
+            driver.pixel_format != self.pixel_format
+            and self.pixel_format not in driver.supported_pixel_formats
+        ):
+            raise UnsupportedContextError(
+                f"{type(driver).__name__} doesn't support {self.pixel_format!r}"
+            )
 
         if isinstance(driver, HardwareRenderVideoDriver):
             driver.set_context(callback)
@@ -434,6 +442,11 @@ class MultiVideoDriver(
         if self.__outgoing is not None:
             with suppress(UnsupportedEnvCall):
                 self.__outgoing.pixel_format = format
+
+    @property
+    @override
+    def supported_pixel_formats(self) -> Set[PixelFormat]:
+        return self._requested.supported_pixel_formats
 
     @property
     @override
