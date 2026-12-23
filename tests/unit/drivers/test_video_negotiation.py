@@ -3,6 +3,7 @@
 # pyright: reportPrivateUsage=false, reportArgumentType=false
 
 from ctypes import POINTER, addressof, c_void_p, cast, pointer
+from typing import override
 
 import pytest
 
@@ -18,7 +19,15 @@ from libretro.ctypes import c_void_ptr
 from libretro.drivers.audio import ArrayAudioDriver
 from libretro.drivers.environment.composite import CompositeEnvironmentDriver
 from libretro.drivers.input import IterableInputDriver
-from libretro.drivers.video import ArrayVideoDriver, MultiVideoDriver, VideoDriver
+from libretro.drivers.video import (
+    ArrayVideoDriver,
+    ContextNegotiationVideoDriver,
+    MultiVideoDriver,
+    RenderInterfaceVideoDriver,
+    VideoDriver,
+)
+
+from .video_stand_ins import PlainVideoDriver
 
 
 def _vulkan_negotiation_iface() -> retro_hw_render_context_negotiation_interface_vulkan:
@@ -36,12 +45,21 @@ def _composite(video: VideoDriver) -> CompositeEnvironmentDriver:
     )
 
 
-def test_software_driver_rejects_negotiation_interface():
-    driver = ArrayVideoDriver()
-    assert driver.context_negotiation_interface is None
+class _InterfaceVideoDriver(
+    PlainVideoDriver, RenderInterfaceVideoDriver[retro_hw_render_interface]
+):
+    def __init__(self, interface: retro_hw_render_interface) -> None:
+        super().__init__()
+        self._interface = interface
 
-    with pytest.raises(NotImplementedError):
-        driver.context_negotiation_interface = _vulkan_negotiation_iface()
+    @property
+    @override
+    def hw_render_interface(self) -> retro_hw_render_interface | None:
+        return self._interface
+
+
+def test_software_driver_does_not_negotiate():
+    assert not isinstance(ArrayVideoDriver(), ContextNegotiationVideoDriver)
 
 
 def test_composite_returns_false_when_driver_rejects():
@@ -65,12 +83,13 @@ def test_multi_driver_stores_negotiation_interface():
 
 
 def test_composite_accepts_interface_with_multi_driver():
-    env = _composite(MultiVideoDriver({HardwareContext.NONE: ArrayVideoDriver}))
+    driver = MultiVideoDriver({HardwareContext.NONE: ArrayVideoDriver})
+    env = _composite(driver)
     iface = _vulkan_negotiation_iface()
     ptr = cast(pointer(iface), POINTER(retro_hw_render_context_negotiation_interface))
 
     assert env._set_hw_render_context_negotiation_interface(ptr) is True
-    stored = env._video.context_negotiation_interface
+    stored = driver.context_negotiation_interface
     assert stored is not None
     assert stored.interface_type == ContextNegotiationInterfaceType.VULKAN
     assert stored.interface_version == 2
@@ -123,7 +142,7 @@ def test_vulkan_driver_registered_when_available():
     from libretro.drivers.video.vulkan import VulkanVideoDriver
 
     assert HardwareContext.VULKAN in DEFAULT_DRIVER_MAP
-    assert DEFAULT_DRIVER_MAP[HardwareContext.VULKAN] is VulkanVideoDriver
+    assert isinstance(DEFAULT_DRIVER_MAP[HardwareContext.VULKAN](), VulkanVideoDriver)
 
 
 def test_negotiation_support_false_without_vulkan_driver():
@@ -137,10 +156,9 @@ def test_negotiation_support_false_without_vulkan_driver():
     assert env._get_hw_render_context_negotiation_interface_support(ptr) is False
 
 
-def test_hw_render_interface_is_given_as_a_pointer(monkeypatch: pytest.MonkeyPatch):
+def test_hw_render_interface_is_given_as_a_pointer():
     iface = retro_hw_render_interface(interface_type=0, interface_version=5)
-    monkeypatch.setattr(ArrayVideoDriver, "hw_render_interface", iface)
-    env = _composite(ArrayVideoDriver())
+    env = _composite(_InterfaceVideoDriver(iface))
     out = c_void_p()
 
     # The core passes a retro_hw_render_interface**

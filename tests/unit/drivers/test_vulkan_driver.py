@@ -547,27 +547,35 @@ def test_geometry_reports_rendered_frame_size():
     assert (geometry.base_width, geometry.base_height) == (half_w, half_h)
 
 
-def test_get_software_framebuffer_maps_vulkan_memory():
+@pytest.mark.parametrize(
+    ("pixel_format", "green"),
+    [
+        (PixelFormat.XRGB8888, b"\x00\xff\x00\x00"),
+        (PixelFormat.RGB565, b"\xe0\x07"),
+        (PixelFormat.XRGB2101010, b"\x00\xfc\x0f\x00"),
+    ],
+)
+def test_get_software_framebuffer_maps_vulkan_memory(pixel_format: PixelFormat, green: bytes):
     driver = VulkanVideoDriver()
-    driver.pixel_format = PixelFormat.XRGB8888
+    driver.pixel_format = pixel_format
     driver.system_av_info = _av_info()
 
     fb = driver.get_software_framebuffer(WIDTH, HEIGHT, MemoryAccess.WRITE | MemoryAccess.READ)
     assert fb is not None
     assert fb.data is not None
-    assert fb.format == PixelFormat.XRGB8888
-    assert fb.pitch == WIDTH * 4
+    assert fb.format == pixel_format
+    assert fb.pitch == WIDTH * len(green)
 
     # Render into the mapped Vulkan memory like a core would,
     # then present it through the ordinary refresh path
     buf = (c_ubyte * (HEIGHT * fb.pitch)).from_address(fb.data.value)
     view = memoryview(buf).cast("B")
-    view[:] = b"\x00\xff\x00\x00" * (WIDTH * HEIGHT)  # Green
+    view[:] = green * (WIDTH * HEIGHT)
     driver.refresh(view, WIDTH, HEIGHT, fb.pitch)
 
     shot = driver.screenshot()
     assert shot is not None
-    assert bytes(shot.data[:4]) == b"\x00\xff\x00\xff"
+    assert bytes(shot.data) == b"\x00\xff\x00\xff" * (WIDTH * HEIGHT)
 
 
 def test_negotiation_version_delegated_to_driver():

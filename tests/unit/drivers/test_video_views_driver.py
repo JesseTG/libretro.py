@@ -43,7 +43,11 @@ from libretro.drivers import (
 )
 from libretro.error import UnsupportedEnvCall
 
-from .video_stand_ins import PlainVideoDriver
+from .video_stand_ins import (
+    PlainHardwareVideoDriver,
+    PlainVideoDriver,
+    PlainVulkanVideoDriver,
+)
 
 UINT_MAX = 2**32 - 1
 
@@ -563,13 +567,11 @@ def test_mixin_runs_the_driver_s_own_constructor_too() -> None:
     assert driver.rotation == Rotation.NONE  # Set by PlainVideoDriver.__init__
 
 
-class GlVideoDriver(VideoViewsMixin, PlainVideoDriver):
+class GlVideoDriver(VideoViewsMixin, PlainHardwareVideoDriver):
     """Claims OpenGL, so that :class:`.MultiVideoDriver` switches to it."""
 
-    CONTEXT = HardwareContext.OPENGL_CORE
 
-
-class PickyVideoDriver(VideoViewsMixin, PlainVideoDriver):
+class PickyVideoDriver(GlVideoDriver):
     """Refuses every map that has views."""
 
     @override
@@ -583,19 +585,24 @@ def _only(driver: VideoDriver) -> MultiVideoDriver:
     return MultiVideoDriver({HardwareContext.NONE: lambda: driver})
 
 
-def test_multi_takes_views_before_any_driver_exists() -> None:
+def _request(context: HardwareContext) -> retro_hw_render_callback:
+    return retro_hw_render_callback(context_type=context)
+
+
+def test_multi_takes_views_before_its_initialized() -> None:
     inner = ArrayVideoDriver()
     multi = _only(inner)
     multi.view_status = PRESENTS
     multi.views = Draft().build()
-    assert multi.view_status == PRESENTS
-    assert multi.views is not None
 
-    multi.system_av_info = AV_INFO
-    assert inner.view_status == PRESENTS
-    stored = inner.views
-    assert stored is not None
-    assert stored.num_views == 2
+    for _ in range(2):  # Before and after it's initialized
+        assert multi.view_status == PRESENTS
+        assert multi.views is not None
+        assert inner.view_status == PRESENTS
+        stored = inner.views
+        assert stored is not None
+        assert stored.num_views == 2
+        multi.system_av_info = AV_INFO
 
 
 def test_multi_forwards_to_its_active_driver() -> None:
@@ -623,7 +630,7 @@ def test_multi_hands_both_to_the_driver_it_switches_to() -> None:
     multi.system_av_info = AV_INFO
     multi.views = Draft().build()
 
-    multi.set_context(retro_hw_render_callback(context_type=HardwareContext.OPENGL_CORE))
+    multi.set_context(_request(HardwareContext.OPENGL_CORE))
     multi.reinit()
     assert multi.active_context == HardwareContext.OPENGL_CORE
     assert gl.view_status == PRESENTS
@@ -646,19 +653,61 @@ def test_multi_refuses_a_map_its_driver_refuses() -> None:
 
 
 def test_multi_drops_a_map_its_new_driver_refuses() -> None:
-    multi = MultiVideoDriver({HardwareContext.NONE: PickyVideoDriver})
+    multi = MultiVideoDriver(
+        {HardwareContext.NONE: ArrayVideoDriver, HardwareContext.OPENGL_CORE: PickyVideoDriver}
+    )
     multi.view_status = PRESENTS
     multi.views = Draft().build()
 
-    multi.system_av_info = AV_INFO
+    multi.set_context(_request(HardwareContext.OPENGL_CORE))
+    assert multi.view_status == PRESENTS
     assert multi.views is None
 
 
-def test_multi_takes_views_for_a_driver_without_them() -> None:
+def test_multi_refuses_views_for_a_driver_without_them() -> None:
     multi = MultiVideoDriver({HardwareContext.NONE: PlainVideoDriver})
     multi.view_status = PRESENTS
-    multi.system_av_info = AV_INFO
+    assert multi.view_status is None
+
+    with pytest.raises(UnsupportedEnvCall):
+        multi.views = Draft().build()
+
+    assert multi.views is None
+
+
+def test_multi_keeps_both_until_a_driver_takes_them() -> None:
+    multi = MultiVideoDriver(
+        {
+            HardwareContext.NONE: ArrayVideoDriver,
+            HardwareContext.VULKAN: PlainVulkanVideoDriver,
+            HardwareContext.OPENGL_CORE: GlVideoDriver,
+        }
+    )
+    multi.view_status = PRESENTS
     multi.views = Draft().build()
 
-    assert multi.view_status == PRESENTS
-    assert multi.views is not None
+    multi.set_context(_request(HardwareContext.VULKAN))
+    assert multi.view_status is None
+    assert multi.views is None
+
+    multi.view_status = HEADSET
+    multi.set_context(_request(HardwareContext.OPENGL_CORE))
+    assert multi.view_status == HEADSET
+    stored = multi.views
+    assert stored is not None
+    assert stored.num_views == 2
+
+
+def test_multi_forwards_to_the_driver_that_draws_until_the_switch() -> None:
+    inner, gl = ArrayVideoDriver(), GlVideoDriver()
+    multi = MultiVideoDriver(
+        {HardwareContext.NONE: lambda: inner, HardwareContext.OPENGL_CORE: lambda: gl}
+    )
+    multi.system_av_info = AV_INFO
+    multi.set_context(_request(HardwareContext.OPENGL_CORE))
+
+    multi.view_status = PRESENTS
+    multi.views = Draft().build()
+    for driver in (inner, gl):
+        assert driver.view_status == PRESENTS
+        assert driver.views is not None

@@ -45,6 +45,7 @@ from libretro.drivers import (
     FileSystemDriver,
     GeneratorMicrophoneDriver,
     GeneratorMidiDriver,
+    HardwareRenderVideoDriver,
     InputDriver,
     InputStateGenerator,
     InputStateIterable,
@@ -657,8 +658,6 @@ class Session(
         av_enable: AvEnableFlags | None = AvEnableFlags.ALL,
         midi: MidiDriverArg[_Midi] = GeneratorMidiDriver,
         timing: TimingDriverArg[_Timing] = _default_timing_driver,
-        preferred_hw: HardwareContext | None = None,
-        driver_switch_enable: bool | None = False,
         savestate_context: SavestateContext | None = SavestateContext.NORMAL,
         jit_capable: bool | None = True,
         mic: MicDriverArg[_Mic] = GeneratorMicrophoneDriver,
@@ -1003,28 +1002,6 @@ class Session(
 
             Defaults to a :class:`.DefaultTimingDriver` running unblocked at 60 FPS.
 
-        :param preferred_hw: The preferred hardware context to report to the core.
-            May be one of the following:
-
-            :class:`.HardwareContext`
-                Will be reported to the core as-is.
-
-            :obj:`None`
-                The corresponding environment call will be unavailable to the core.
-
-            Defaults to :obj:`None`.
-
-        :param driver_switch_enable: Whether the core may switch hardware rendering drivers
-            at runtime. May be one of the following:
-
-            :class:`bool`
-                Will be reported to the core as-is.
-
-            :obj:`None`
-                The corresponding environment call will be unavailable to the core.
-
-            Defaults to :obj:`False`.
-
         :param savestate_context: The savestate context to report to the core.
             May be one of the following:
 
@@ -1118,8 +1095,6 @@ class Session(
             av_enable=av_enable,
             midi=_to_midi_driver(midi),
             timing=_to_timing_driver(timing),
-            preferred_hw=preferred_hw,
-            driver_switch_enable=driver_switch_enable,
             savestate_context=savestate_context,
             jit_capable=jit_capable,
             mic=_to_mic_driver(mic),
@@ -1223,7 +1198,8 @@ class Session(
 
         :return: :obj:`True` if a :class:`.CoreShutDownException` should be suppressed.
         """
-        if self._video.active_context != HardwareContext.NONE:
+        video = self._video
+        if isinstance(video, HardwareRenderVideoDriver):
             # Call the core's context_destroy immediately before retro_unload_game,
             # like RetroArch's core_unload_game does; cores expect their emulated
             # system to still exist at that point (e.g. SwanStation, PPSSPP).
@@ -1231,7 +1207,7 @@ class Session(
             # release their GPU resources in exit-time destructors,
             # calling frontend callbacks after the interpreter has finalized.
             try:
-                self._video.destroy_hw_context()
+                video.destroy_hw_context()
             except Exception as e:
                 warnings.warn(f"Couldn't destroy the hardware rendering context: {e}")
 
@@ -1246,16 +1222,17 @@ class Session(
         self._core.deinit()
         self._raise_pending_exceptions("retro_deinit")
 
-        if self._video.active_context != HardwareContext.NONE:
+        if (
+            isinstance(video, HardwareRenderVideoDriver)
+            and video.active_context != HardwareContext.NONE
+        ):
             # Release the video driver's own GPU resources only now:
             # unlike context_destroy, this must wait until the core is gone,
             # because cores may have background threads submitting GPU work
             # until retro_unload_game/retro_deinit stop them (e.g. Azahar).
             try:
-                self._video.set_context(
-                    retro_hw_render_callback(context_type=HardwareContext.NONE)
-                )
-                self._video.reinit()
+                video.set_context(retro_hw_render_callback(context_type=HardwareContext.NONE))
+                video.reinit()
             except Exception as e:
                 warnings.warn(f"Couldn't tear down the hardware rendering context: {e}")
 

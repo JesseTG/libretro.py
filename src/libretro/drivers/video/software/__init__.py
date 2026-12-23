@@ -11,4 +11,3 @@ or requested by the core.
 """
 
 from .array import *
-from .base import *

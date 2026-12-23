@@ -187,7 +187,7 @@ class EnvironmentCall(IntEnum):
 
     SET_HW_RENDER = RETRO_ENVIRONMENT_SET_HW_RENDER
     """
-    .. seealso:: :attr:`.VideoDriver.set_context`
+    .. seealso:: :meth:`.HardwareRenderVideoDriver.set_context`
     """
 
     SET_HW_RENDER_EXPERIMENTAL = RETRO_ENVIRONMENT_SET_HW_RENDER | RETRO_ENVIRONMENT_EXPERIMENTAL
@@ -200,7 +200,7 @@ class EnvironmentCall(IntEnum):
     and libretro.py routes both to the same handler
     so that cores built against the older ABI still work.
 
-    .. seealso:: :attr:`.VideoDriver.set_context`
+    .. seealso:: :meth:`.HardwareRenderVideoDriver.set_context`
     """
 
     GET_VARIABLE = RETRO_ENVIRONMENT_GET_VARIABLE
@@ -320,12 +320,12 @@ class EnvironmentCall(IntEnum):
 
     GET_CURRENT_SOFTWARE_FRAMEBUFFER = RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER
     """
-    .. seealso:: :meth:`.VideoDriver.get_software_framebuffer`
+    .. seealso:: :meth:`.SoftwareMappedVideoDriver.get_software_framebuffer`
     """
 
     GET_HW_RENDER_INTERFACE = RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE
     """
-    .. seealso:: :attr:`.VideoDriver.hw_render_interface`
+    .. seealso:: :attr:`.RenderInterfaceVideoDriver.hw_render_interface`
     """
 
     SET_SUPPORT_ACHIEVEMENTS = RETRO_ENVIRONMENT_SET_SUPPORT_ACHIEVEMENTS
@@ -353,7 +353,7 @@ class EnvironmentCall(IntEnum):
 
     SET_HW_SHARED_CONTEXT = RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT
     """
-    .. seealso:: :attr:`.VideoDriver.shared_context`
+    .. seealso:: :attr:`.OpenGlVideoDriver.shared_context`
     """
 
     GET_VFS_INTERFACE = RETRO_ENVIRONMENT_GET_VFS_INTERFACE
@@ -413,7 +413,7 @@ class EnvironmentCall(IntEnum):
 
     GET_PREFERRED_HW_RENDER = RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER
     """
-    .. seealso:: :attr:`.VideoDriver.preferred_context`
+    .. seealso:: :attr:`.HardwareRenderVideoDriver.preferred_context`
     """
 
     GET_DISK_CONTROL_INTERFACE_VERSION = RETRO_ENVIRONMENT_GET_DISK_CONTROL_INTERFACE_VERSION

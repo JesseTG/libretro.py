@@ -55,6 +55,22 @@ class retro_hw_render_context_negotiation_interface(Structure):
         ("interface_version", c_uint),
     )
 
+    def __deepcopy__(self, _):
+        """
+        Return a deep copy of this object.
+        Intended for use with :func:`copy.deepcopy`.
+
+        >>> from copy import deepcopy
+        >>> from libretro.api.video import retro_hw_render_context_negotiation_interface
+        >>> iface = deepcopy(retro_hw_render_context_negotiation_interface(2, 1))
+        >>> iface.interface_type, iface.interface_version
+        (2, 1)
+        """
+        return retro_hw_render_context_negotiation_interface(
+            self.interface_type,
+            self.interface_version,
+        )
+
 
 __all__ = [
     "ContextNegotiationInterfaceType",

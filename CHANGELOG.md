@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enabling Vulkan-only cores (e.g. Azahar) to run under libretro.py.
   Requires the new `libretro.py[vulkan]` extra
   and a Vulkan loader (MoltenVK on macOS).
+  Neither is loaded until Vulkan is first used.
 - Added ctypes bindings for the types in `libretro_vulkan.h`
   to `libretro.api.video`.
 - `VulkanVideoDriver` uploads software-rendered frames to a `VkImage`
@@ -33,12 +34,130 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `VulkanVideoDriver` implements `RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER`
   by handing the core a pointer to persistently-mapped host-visible Vulkan memory.
 - Implemented `RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`
-  and `RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT`,
-  and added a `context_negotiation_interface` property to `VideoDriver`.
-- Added `VideoDriver.context_negotiation_version`,
-  which lets each driver report the negotiation interface version it supports;
+  and `RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT`
+  through the new `ContextNegotiationVideoDriver` protocol.
   `VulkanVideoDriver` accepts a `negotiation_version` argument
   so cores can be tested against the version 1 negotiation interface.
+- Added protocols for what only some video drivers can do:
+  `SoftwareMappedVideoDriver`, `RenderInterfaceVideoDriver`,
+  `HardwareRenderVideoDriver`, `OpenGlVideoDriver` and `ContextNegotiationVideoDriver`.
+  `CompositeEnvironmentDriver` refuses the environment calls
+  of the protocols that a driver doesn't implement.
+- Added `HardwareRenderMixin` and `ContextNegotiationMixin`,
+  which implement what every graphics API has in common
+  for `HardwareRenderVideoDriver` and `ContextNegotiationVideoDriver`.
+- Added the `DisplayMetadataVideoDriver`, `UpscalerVideoDriver`,
+  `VideoScreenBufferDriver` and `VrVideoDriver` protocols.
+  No built-in driver implements them yet,
+  and `CompositeEnvironmentDriver` still refuses their environment calls.
+- Added `AvDriver`, the protocol for drivers with a `system_av_info` property.
+- Added `create_shared_context`, `make_shared_context_current`
+  and `destroy_shared_context` to `OpenGlVideoDriver`.
+  `ModernGlVideoDriver` refuses all three for now.
+- Added a `pixel_formats` parameter
+  to `ArrayVideoDriver`, `ModernGlVideoDriver` and `VulkanVideoDriver`,
+  so that cores can be tested without some of them.
+- Every built-in video driver can now draw `XRGB2101010` frames.
+
+### Changed
+
+- **BREAKING:** Added `supported_pixel_formats` to `VideoDriver`.
+  Custom video drivers must implement it.
+- **BREAKING:** Moved these members of `VideoDriver` to the new protocols:
+  - `get_software_framebuffer` to `SoftwareMappedVideoDriver`.
+  - `hw_render_interface` to `RenderInterfaceVideoDriver`.
+  - `supported_contexts`, `active_context`, `preferred_context`
+    and `set_context` to `HardwareRenderVideoDriver`.
+  - `current_framebuffer`, `get_proc_address`
+    and `shared_context` to `OpenGlVideoDriver`.
+- **BREAKING:** Video drivers that can't rotate frames
+  must raise `UnsupportedEnvCall` instead of `NotImplementedError`.
+- **BREAKING:** `MultiVideoDriver` now refuses
+  whatever the driver for the last requested context can't do.
+  This includes views, which it used to accept for any driver.
+- `MultiVideoDriver` now creates its driver for `HardwareContext.NONE` in its constructor,
+  and each of the others when the core requests its context.
+- `RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER` now reports
+  the video driver's `preferred_context`,
+  and returns `true` if the driver supports another graphics API.
+- `MultiVideoDriver`'s `preferred` parameter, which had no effect,
+  now sets what the call reports.
+  It defaults to `None`, which refuses the call.
+- `MultiVideoDriver.system_av_info` is now `None` until it's set,
+  rather than raising `RuntimeError`.
+- `ModernGlVideoDriver.set_context` and `MultiVideoDriver.set_context`
+  now raise `TypeError` for `None`, as documented, rather than ignoring it.
+- Moved `VideoViewsDriver` to `libretro.drivers.video.driver`.
+
+### Removed
+
+- **BREAKING:** Removed `SoftwareVideoDriver`.
+  Implement `VideoDriver` instead.
+- **BREAKING:** Removed the `preferred_hw` and `driver_switch_enable` parameters
+  of `Session` and `CompositeEnvironmentDriver`,
+  and the latter's `preferred_hw_render`.
+  Pass `preferred` to `MultiVideoDriver` instead.
+
+### Fixed
+
+- Fixed `RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE` writing the interface struct
+  by value instead of writing a pointer to it.
+- Fixed VFS file opens failing for the `WRITE | UPDATE_EXISTING` access mode
+  (affected e.g. Flycast).
+- The VFS `seek` handler now returns 0 on success instead of the new position.
+  libretro.h documents returning the position,
+  but RetroArch returns 0 for ordinary buffered files
+  and cores are written against that behavior
+  (PPSSPP treats any non-zero return as an error,
+  making every file appear empty under a spec-conforming frontend).
+- Fixed core options without an explicit default value tripping an assertion;
+  libretro.h treats the first value as the default (affected e.g. Mupen64Plus-Next).
+- Added `HardwareRenderVideoDriver.destroy_hw_context()`,
+  which calls the core's `context_destroy` without releasing
+  the driver's own graphics resources.
+  `Session` now calls it immediately before `retro_unload_game`
+  (matching RetroArch's `core_unload_game`),
+  then releases the video driver's GPU resources after `retro_deinit`,
+  because cores may have background threads submitting GPU work
+  until unload stops them.
+  Fixes crashes on session teardown with SwanStation, PPSSPP,
+  mupen64plus-next (paraLLEl-RDP), and Azahar.
+- `MultiVideoDriver` now shuts down the outgoing video driver
+  (including its hardware context) when switching drivers at runtime.
+- `RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT` now returns `false`
+  with a driver that doesn't use OpenGL,
+  rather than raising `NotImplementedError`.
+- `RETRO_ENVIRONMENT_SET_HW_RENDER` now returns `false`
+  for a context type that libretro.py doesn't know,
+  rather than raising `ValueError`.
+- With a `MultiVideoDriver`, `RETRO_ENVIRONMENT_SET_HW_RENDER` now returns `false`
+  if the driver for the requested context refuses the request.
+  It used to return `true`, and then `reinit` raised `UnsupportedContextError`.
+- `ModernGlVideoDriver` now calls the `context_destroy`
+  of the request that created the context,
+  even after the core requests another one.
+  It never called it for a core that switched to software rendering.
+- `ModernGlVideoDriver` no longer flips the frames of the current context
+  if the core requests one with another `bottom_left_origin`.
+- `MultiVideoDriver` now passes every `RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO`
+  and `reinit` on to its driver, not just the first.
+- `RETRO_ENVIRONMENT_GET_CAN_DUPE` now works with a `MultiVideoDriver`
+  before the core loads its content.
+- `RETRO_ENVIRONMENT_SET_PIXEL_FORMAT` now returns `false`
+  for a format that the video driver can't draw,
+  such as `HDR10_2101010` and `SCRGB_RGBA16F`.
+  It used to return `true`, and then drawing failed.
+  It also raised `ValueError` for formats that libretro.py doesn't know.
+- Fixed `ModernGlVideoDriver` raising an error for every software-rendered frame
+  in `RGB1555` or `RGB565`, and for those with padding between their rows.
+- Fixed `ArrayVideoDriver`'s screenshots when the core rotates the screen by 90 degrees.
+  Their pixels were out of place, with 4 bytes too many.
+- Fixed `ArrayVideoDriver`'s screenshots being garbled
+  after the core repeats a frame without giving its pitch,
+  or passes a hardware-rendered one.
+- `ArrayVideoDriver.screenshot` now raises `ValueError`
+  if the frame's rows are too short for its pixel format,
+  rather than returning a truncated image.
 
 ## [0.13.0] - 2026-12-17
 
@@ -216,30 +335,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which broke or hung any other `ModernGlVideoDriver` in the same process.
 - Fixed `ModernGlVideoDriver.__del__` raising `AttributeError`
   for a driver whose `__init__` raised.
-- Fixed `RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE` writing the interface struct
-  by value instead of writing a pointer to it.
-- Fixed VFS file opens failing for the `WRITE | UPDATE_EXISTING` access mode
-  (affected e.g. Flycast).
-- The VFS `seek` handler now returns 0 on success instead of the new position.
-  libretro.h documents returning the position,
-  but RetroArch returns 0 for ordinary buffered files
-  and cores are written against that behavior
-  (PPSSPP treats any non-zero return as an error,
-  making every file appear empty under a spec-conforming frontend).
-- Fixed core options without an explicit default value tripping an assertion;
-  libretro.h treats the first value as the default (affected e.g. Mupen64Plus-Next).
-- Added `VideoDriver.destroy_hw_context()`,
-  which calls the core's `context_destroy` without releasing
-  the driver's own graphics resources.
-  `Session` now calls it immediately before `retro_unload_game`
-  (matching RetroArch's `core_unload_game`),
-  then releases the video driver's GPU resources after `retro_deinit`,
-  because cores may have background threads submitting GPU work
-  until unload stops them.
-  Fixes crashes on session teardown with SwanStation, PPSSPP,
-  mupen64plus-next (paraLLEl-RDP), and Azahar.
-- `MultiVideoDriver` now shuts down the outgoing video driver
-  (including its hardware context) when switching drivers at runtime.
 
 ## [0.12.0] - 2026-09-22
 

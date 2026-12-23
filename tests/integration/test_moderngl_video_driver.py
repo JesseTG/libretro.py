@@ -30,7 +30,13 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from libretro.drivers.video.driver import FrameBufferSpecial
+from libretro.api.video import (
+    HardwareContext,
+    PixelFormat,
+    retro_hw_context_reset_t,
+    retro_hw_render_callback,
+)
+from libretro.drivers import ArrayVideoDriver, FrameBufferSpecial, Screenshot
 from libretro.session import Session
 
 from .conftest import SampleCoreLoader
@@ -284,6 +290,39 @@ def test_every_frame_comes_out_the_right_way_up(frames: list[_Frame]) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("category", "name", "pixel_format"),
+    [
+        ("video", "software_rendering", PixelFormat.XRGB8888),
+        ("input", "button_test", PixelFormat.RGB565),
+        ("tests", "test_advanced", PixelFormat.RGB1555),
+    ],
+)
+def test_software_cores_look_the_same_as_in_software(
+    load_core: SampleCoreLoader, category: str, name: str, pixel_format: PixelFormat
+) -> None:
+    """
+    A core that never asks for OpenGL gets the same picture as with :class:`.ArrayVideoDriver`.
+
+    Regression test: the driver could only draw XRGB8888 frames.
+    """
+    core = load_core(category, name)
+    shots: list[Screenshot] = []
+    for driver in (ArrayVideoDriver(), ModernGlVideoDriver()):
+        with Session(core, None, video={HardwareContext.NONE: lambda d=driver: d}) as session:
+            for _ in range(3):
+                session.run()
+
+            shot = session.video.screenshot()
+            assert shot is not None
+            shots.append(shot)
+
+    software, opengl = shots
+    assert opengl.pixel_format == pixel_format
+    assert opengl == software
+    assert len(set(opengl.data.cast("I"))) > 1, "A flat frame proves little"
+
+
 def test_a_cap_below_the_request_refuses_the_context(load_core: SampleCoreLoader) -> None:
     """
     A ``max_gl_version`` below what the core asks for makes ``SET_HW_RENDER`` fail.
@@ -391,6 +430,37 @@ def test_collecting_one_driver_leaves_another_working(load_core: SampleCoreLoade
             f"Frame #{frame.index} ({frame.kind}, {frame.width}x{frame.height}) "
             f"is not four equal quadrants: {census}"
         )
+
+
+@pytest.mark.parametrize("gives_up", [False, True])
+def test_leaving_the_session_destroys_the_context(
+    load_core: SampleCoreLoader, gives_up: bool
+) -> None:
+    """
+    The core hears about it even if it asked to stop using OpenGL,
+    as its context lasts until the driver is next reinitialized.
+    """
+    log: list[str] = []
+    reset = retro_hw_context_reset_t(lambda: log.append("reset"))
+    destroy = retro_hw_context_reset_t(lambda: log.append("destroy"))
+    core = load_core("custom", "video_query_test")
+    with Session(core, None, video=ModernGlVideoDriver) as session:
+        session.video.set_context(
+            retro_hw_render_callback(
+                context_type=HardwareContext.OPENGL_CORE,
+                context_reset=reset,
+                context_destroy=destroy,
+                version_major=3,
+                version_minor=3,
+            )
+        )
+        session.video.reinit()
+        if gives_up:
+            session.video.set_context(retro_hw_render_callback(context_type=HardwareContext.NONE))
+
+        assert log == ["reset"]
+
+    assert log == ["reset", "destroy"]
 
 
 def test_a_driver_alive_at_exit_is_released_quietly(load_core: SampleCoreLoader) -> None:

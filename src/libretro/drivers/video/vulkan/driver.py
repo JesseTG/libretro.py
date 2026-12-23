@@ -14,12 +14,11 @@ from __future__ import annotations
 
 import ctypes
 import threading
-from collections.abc import Callable, Set
+from collections.abc import Callable, Iterable, Set
 from contextlib import suppress
 from copy import deepcopy
 from ctypes import (
     Structure,
-    byref,
     c_char_p,
     c_int,
     c_uint32,
@@ -32,7 +31,6 @@ from warnings import warn
 
 from libretro.api._utils import address
 from libretro.api.av import retro_game_geometry, retro_system_av_info
-from libretro.api.proc import retro_proc_address_t
 from libretro.api.video import (
     RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
     RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION,
@@ -47,9 +45,7 @@ from libretro.api.video import (
     VkCommandBuffer,
     VkPhysicalDeviceFeatures,
     retro_framebuffer,
-    retro_hw_context_reset_t,
     retro_hw_render_callback,
-    retro_hw_render_context_negotiation_interface,
     retro_hw_render_context_negotiation_interface_vulkan,
     retro_hw_render_interface_vulkan,
     retro_vulkan_context,
@@ -66,8 +62,16 @@ from libretro.api.video import (
     retro_vulkan_wait_sync_index_t,
 )
 from libretro.ctypes import CStringArg, TypedFunctionPointer, TypedPointer, c_void_ptr
+from libretro.error import UnsupportedEnvCall
 
-from ..driver import FrameBufferSpecial, Screenshot, UnsupportedContextError, VideoDriver
+from .._utils import check_pixel_formats
+from ..driver import (
+    FrameBufferSpecial,
+    RenderInterfaceVideoDriver,
+    Screenshot,
+    SoftwareMappedVideoDriver,
+)
+from ..mixins import ContextNegotiationMixin, HardwareRenderMixin
 from ._typing import CBuffer, CData, ffi, vk
 
 _CONTEXTS = frozenset((HardwareContext.NONE, HardwareContext.VULKAN))
@@ -106,6 +110,7 @@ _PIXEL_FORMAT_TO_VK: dict[PixelFormat, int] = {
     PixelFormat.XRGB8888: _VK_FORMAT_B8G8R8A8_UNORM,
     PixelFormat.RGB565: _VK_FORMAT_R5G6B5_UNORM_PACK16,
     PixelFormat.RGB1555: _VK_FORMAT_A1R5G5B5_UNORM_PACK16,
+    PixelFormat.XRGB2101010: _VK_FORMAT_A2R10G10B10_UNORM_PACK32,
 }
 
 _LOADER_NAMES = ("libvulkan.so.1", "vulkan-1.dll", "libvulkan.dylib", "libvulkan.1.dylib")
@@ -341,7 +346,12 @@ def _rotate_rgba32(
 
 
 @final
-class VulkanVideoDriver(VideoDriver):
+class VulkanVideoDriver(
+    HardwareRenderMixin,
+    ContextNegotiationMixin[retro_hw_render_context_negotiation_interface_vulkan],
+    SoftwareMappedVideoDriver,
+    RenderInterfaceVideoDriver[retro_hw_render_interface_vulkan],
+):
     """
     A headless Vulkan video driver for hardware-rendered cores.
 
@@ -357,12 +367,16 @@ class VulkanVideoDriver(VideoDriver):
     wrap it in another :class:`.VideoDriver` if you need fallback behavior.
     """
 
+    _negotiation_class = retro_hw_render_context_negotiation_interface_vulkan
+    _negotiation_type = ContextNegotiationInterfaceType.VULKAN
+
     def __init__(
         self,
         *,
         sync_indices: int = 2,
         gpu_index: int = 0,
         negotiation_version: int = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
+        pixel_formats: Iterable[PixelFormat] | None = None,
     ):
         """
         Initialize the driver without creating any Vulkan objects;
@@ -375,11 +389,18 @@ class VulkanVideoDriver(VideoDriver):
         :param negotiation_version: The version of the Vulkan context negotiation
             interface that this driver exposes and honors.
             Lower it to test a core against version 1 frontends.
+        :param pixel_formats: The pixel formats to accept from the core,
+            or :obj:`None` for all of the standard-dynamic-range ones.
+            Leave some out to test how a core copes without them.
+            Only affects software-rendered frames.
 
+        :raises TypeError: If ``pixel_formats`` has anything but :class:`.PixelFormat` s.
         :raises ValueError: If ``sync_indices`` is not between 1 and 32,
             if ``gpu_index`` is negative,
-            or if ``negotiation_version`` is not a supported version.
+            if ``negotiation_version`` is not a supported version,
+            or if this driver can't draw one of the ``pixel_formats``.
         """
+        super().__init__()
         if not (1 <= sync_indices <= 32):
             raise ValueError(f"Expected 1 <= sync_indices <= 32, got {sync_indices}")
 
@@ -402,13 +423,10 @@ class VulkanVideoDriver(VideoDriver):
         self._negotiation_version = negotiation_version
 
         self._pixel_format = PixelFormat.RGB1555
+        self._supported_pixel_formats = check_pixel_formats(pixel_formats)
         self._rotation = Rotation.NONE
         self._system_av_info: retro_system_av_info | None = None
-        self._callback = retro_hw_render_callback(context_type=HardwareContext.NONE)
-        self._pending_context_destroy: retro_hw_context_reset_t | None = None
-        self._active = HardwareContext.NONE
         self._needs_reinit = True
-        self._negotiation: retro_hw_render_context_negotiation_interface_vulkan | None = None
 
         self._queue_lock = threading.RLock()
         self._loader: ctypes.CDLL | None = None
@@ -490,19 +508,13 @@ class VulkanVideoDriver(VideoDriver):
         if self._system_av_info is None:
             raise RuntimeError("Cannot reinitialize video driver without system AV info from core")
 
-        if self._interface is not None:
-            context_destroy = self._pending_context_destroy or self._callback.context_destroy
-            if context_destroy:
-                context_destroy()
-
-        self._pending_context_destroy = None
+        self.destroy_hw_context()
         self.__destroy_vulkan()
 
-        if self._active == HardwareContext.VULKAN:
+        if self.active_context == HardwareContext.VULKAN:
             self.__init_vulkan(hardware=True)
             self._needs_reinit = False
-            if self._callback.context_reset:
-                self._callback.context_reset()
+            self._reset_context()
         else:
             # Like the OpenGL driver, software-rendered frames still go
             # through the graphics API: they're uploaded to a VkImage
@@ -520,7 +532,7 @@ class VulkanVideoDriver(VideoDriver):
     @property
     @override
     def active_context(self) -> HardwareContext:
-        return self._active
+        return HardwareContext(self._callback.context_type)
 
     @property
     @override
@@ -529,32 +541,8 @@ class VulkanVideoDriver(VideoDriver):
 
     @override
     def set_context(self, callback: retro_hw_render_callback) -> None:
-        if not isinstance(callback, retro_hw_render_callback):
-            raise TypeError(f"Expected a retro_hw_render_callback, got {type(callback).__name__}")
-
-        context_type = HardwareContext(callback.context_type)
-        if context_type not in _CONTEXTS:
-            raise UnsupportedContextError(
-                f"VulkanVideoDriver only supports NONE and VULKAN contexts, got {context_type}"
-            )
-
-        if self._interface is not None:
-            # Keep the active context's destroy callback so the next reinit
-            # can still notify the core, even though the new callback replaces it
-            self._pending_context_destroy = self._callback.context_destroy
-
-        self._callback = deepcopy(callback)
-        self._active = context_type
+        super().set_context(callback)
         self._needs_reinit = True
-
-    @property
-    @override
-    def current_framebuffer(self) -> int | None:
-        return None  # Only meaningful for OpenGL
-
-    @override
-    def get_proc_address(self, sym: bytes) -> retro_proc_address_t | None:
-        return None  # Only meaningful for OpenGL; Vulkan cores use get_instance_proc_addr
 
     @property
     @override
@@ -588,10 +576,15 @@ class VulkanVideoDriver(VideoDriver):
         if not isinstance(format, PixelFormat):
             raise TypeError(f"Expected a PixelFormat, got {type(format).__name__}")
 
-        if format not in PixelFormat:
-            raise ValueError(f"Invalid pixel format: {format}")
+        if format not in self._supported_pixel_formats:
+            raise UnsupportedEnvCall(f"Unsupported pixel format: {format!r}")
 
         self._pixel_format = format
+
+    @property
+    @override
+    def supported_pixel_formats(self) -> Set[PixelFormat]:
+        return self._supported_pixel_formats
 
     @property
     @override
@@ -647,10 +640,6 @@ class VulkanVideoDriver(VideoDriver):
         if self._device is None:
             return None
 
-        vk_format = _PIXEL_FORMAT_TO_VK.get(self._pixel_format)
-        if vk_format is None:
-            return None
-
         # The staging buffer is host-visible Vulkan memory kept persistently
         # mapped with vkMapMemory, so the core can render directly into it
         self.__ensure_staging_buffer(width, height)
@@ -659,85 +648,16 @@ class VulkanVideoDriver(VideoDriver):
             data=int(ffi.cast("uintptr_t", ffi.from_buffer(self._staging_map))),
             width=width,
             height=height,
-            pitch=width * _CAPTURABLE_FORMATS[vk_format],
+            pitch=width * self._pixel_format.bytes_per_pixel,
             format=self._pixel_format,
             access_flags=flags,
             memory_flags=MemoryType.CACHED if self._staging_cached else MemoryType.NONE,
         )
 
-    @override
-    def destroy_hw_context(self) -> None:
-        if self._interface is None:
-            return
-
-        context_destroy = self._pending_context_destroy or self._callback.context_destroy
-        self._pending_context_destroy = None
-        if context_destroy:
-            context_destroy()
-
-        # The next reinit must not call context_destroy again.
-        # This must happen *after* the call above:
-        # ctypes function-pointer fields are views into the struct's memory,
-        # so nulling the field first would also null the captured value.
-        self._callback.context_destroy = None
-
     @property
     @override
     def hw_render_interface(self) -> retro_hw_render_interface_vulkan | None:
         return self._interface
-
-    @property
-    @override
-    def context_negotiation_interface(
-        self,
-    ) -> retro_hw_render_context_negotiation_interface | None:
-        return self._negotiation
-
-    @context_negotiation_interface.setter
-    @override
-    def context_negotiation_interface(
-        self, interface: retro_hw_render_context_negotiation_interface | None
-    ) -> None:
-        if interface is None:
-            self._negotiation = None
-            return
-
-        if not isinstance(interface, retro_hw_render_context_negotiation_interface):
-            raise TypeError(
-                "Expected a retro_hw_render_context_negotiation_interface or None, "
-                f"got {type(interface).__name__}"
-            )
-
-        if not isinstance(interface, retro_hw_render_context_negotiation_interface_vulkan):
-            # Reinterpret the base struct as the full Vulkan layout;
-            # deepcopy skips the version 2 fields, which a version 1 core's struct lacks
-            interface = ctypes.cast(
-                byref(interface),
-                TypedPointer[retro_hw_render_context_negotiation_interface_vulkan],
-            )[0]
-
-        assert isinstance(interface, retro_hw_render_context_negotiation_interface_vulkan)
-        # Copied so that the core doesn't have to keep its struct alive
-        self._negotiation = deepcopy(interface)
-
-    @override
-    def context_negotiation_version(
-        self, interface_type: ContextNegotiationInterfaceType
-    ) -> int | None:
-        if interface_type != ContextNegotiationInterfaceType.VULKAN:
-            return None
-
-        return self._negotiation_version
-
-    @property
-    @override
-    def shared_context(self) -> bool:
-        return False
-
-    @shared_context.setter
-    @override
-    def shared_context(self, value: bool) -> None:
-        raise NotImplementedError("Shared contexts are only meaningful for OpenGL")
 
     @property
     def sync_indices(self) -> int:
@@ -826,7 +746,7 @@ class VulkanVideoDriver(VideoDriver):
     def __create_instance(self, gipa_addr: int) -> None:
         # The negotiation interface only applies when the core requested
         # a Vulkan context; in software mode this driver renders privately
-        negotiation = self._negotiation if self._active == HardwareContext.VULKAN else None
+        negotiation = self._negotiation if self.active_context == HardwareContext.VULKAN else None
         app_name = b"libretro.py"
         engine_name = b"libretro.py"
         # Vulkan cores put a full VK_MAKE_VERSION value in version_major
@@ -957,7 +877,7 @@ class VulkanVideoDriver(VideoDriver):
             self._gpu = gpus[self._gpu_index]
 
     def __create_device(self, gipa_addr: int) -> None:
-        negotiation = self._negotiation if self._active == HardwareContext.VULKAN else None
+        negotiation = self._negotiation if self.active_context == HardwareContext.VULKAN else None
         self._core_created_device = False
 
         if negotiation is not None:
@@ -1289,10 +1209,7 @@ class VulkanVideoDriver(VideoDriver):
         if self._device is None:
             raise RuntimeError("Vulkan is not initialized; can't upload a software-rendered frame")
 
-        vk_format = _PIXEL_FORMAT_TO_VK.get(self._pixel_format)
-        if vk_format is None:
-            raise RuntimeError(f"{self._pixel_format} has no Vulkan format equivalent")
-
+        vk_format = _PIXEL_FORMAT_TO_VK[self._pixel_format]
         row_bytes = width * _CAPTURABLE_FORMATS[vk_format]
         if not self.__can_copy_images(vk_format):
             # MoltenVK has no 16-bit color formats on Intel and AMD Macs,

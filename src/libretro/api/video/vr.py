@@ -3,8 +3,9 @@ Types for rendering to a head-mounted display.
 
 .. seealso::
 
-    :mod:`libretro.drivers.video`
-        libretro.py's video drivers, none of which support VR yet.
+    :class:`.VrVideoDriver`
+        The protocol for video drivers that support VR.
+        None of libretro.py's do yet.
 """
 
 from ctypes import Structure, c_float, c_int, c_uint32

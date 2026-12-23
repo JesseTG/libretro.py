@@ -14,6 +14,7 @@ Only 64-bit platforms are supported.
 
 from ctypes import Structure, c_bool, c_char_p, c_int, c_uint, c_uint32, c_uint64
 from dataclasses import dataclass
+from typing import override
 
 from libretro.api._utils import NullPointerToNoneMixin
 from libretro.ctypes import (
@@ -704,6 +705,7 @@ class retro_hw_render_context_negotiation_interface_vulkan(
         ("create_device2", retro_vulkan_create_device2_t),
     )
 
+    @override
     def __deepcopy__(self, _):
         """
         Return a copy of this object.

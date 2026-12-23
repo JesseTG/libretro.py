@@ -3,8 +3,9 @@ Types for handing frames to the frontend's temporal upscaler.
 
 .. seealso::
 
-    :mod:`libretro.drivers.video`
-        libretro.py's video drivers, none of which provide an upscaler yet.
+    :class:`.UpscalerVideoDriver`
+        The protocol for video drivers with an upscaler.
+        None of libretro.py's have one yet.
 """
 
 from ctypes import Structure, c_bool, c_float, c_uint, c_uint64
