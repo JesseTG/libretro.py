@@ -1,10 +1,10 @@
 # Fetch the libretro-common repository at a pinned commit and expose it as
-# an INTERFACE target ``libretro::common`` that custom cores can link against
+# an INTERFACE target ``libretro::common`` that custom cores
+# and libretro.py's own C code can link against
 # to pick up the canonical ``libretro.h`` and supporting headers.
 #
 # Upstream cores from libretro-samples still rely on the libretro.h they ship
-# alongside their sources; only the custom cores in ``cores/custom/`` use
-# libretro-common.
+# alongside their sources.
 
 include(FetchContent)
 

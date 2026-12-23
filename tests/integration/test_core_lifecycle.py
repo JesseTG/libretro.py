@@ -25,6 +25,7 @@ ALL_SAMPLE_CORES = [
     ("video", "gl_shaders"),
     #    ("video", "gl_compute_shaders"),
     ("custom", "led_test"),
+    ("custom", "log_test"),
     ("custom", "rumble_test"),
     ("custom", "sensor_test"),
     ("custom", "camera_test"),

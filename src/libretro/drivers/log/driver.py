@@ -31,14 +31,16 @@ class LogDriver(Protocol):
         """
         Emit a log message from the core.
 
-        Corresponds to :c:type:`retro_log_printf_t`.
+        Corresponds to :c:type:`retro_log_printf_t`,
+        except that :class:`.CompositeEnvironmentDriver` has already applied
+        the message's ``printf``-style arguments.
+        It leaves messages with ``%n`` or nonstandard conversions as they are.
 
         .. warning::
-            :c:type:`retro_log_printf_t` normally has ``printf``-style variadic arguments,
-            but :mod:`!ctypes` :python-issue:`doesn't currently support variadic callbacks <135620>`.
-
-            As a workaround, your :class:`.Core` can format log messages with ``sprintf`` or similar,
-            then pass it as the format string.
+            :mod:`!ctypes` :python-issue:`doesn't currently support variadic callbacks <135620>`,
+            so applying the arguments takes compiled code.
+            If libretro.py was installed without it (e.g. from the ``py3-none-any`` wheel),
+            then ``fmt`` is the format string without its arguments.
 
         :param level: The severity of the message.
         :param fmt: The message as a null-terminated byte string.

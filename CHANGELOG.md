@@ -14,6 +14,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Added the `log_test` sample core.
+
+### Changed
+
+- **BREAKING:** `CompositeEnvironmentDriver` now applies
+  the `printf`-style arguments of a core's log messages,
+  so every `LogDriver` receives finished messages instead of format strings.
+  - This takes a small C library that comes with the platform-specific wheels.
+    With the pure-Python wheel, log drivers still receive format strings.
+  - A `%` in a format string now starts a conversion, as in RetroArch.
+    Cores that format their own messages should log them with `"%s"`,
+    or else a `%` in one can garble it or crash the process.
+  - At most 64 environment drivers can use the log interface at once.
+- **BREAKING:** Renamed `UnformattedLogDriver` to `LoggerLogDriver`.
+
+### Fixed
+
+- `LoggerLogDriver` no longer adds another handler to the `libretro` logger
+  each time one is created,
+  which printed messages once per driver and kept every driver alive.
+- `LoggerLogDriver.records` now holds only the driver's own messages,
+  including with a custom logger, where it used to stay empty.
+- `Session` now wraps a `Logger` passed as `log` in a `LoggerLogDriver`, as documented.
+  It used to lose the core's messages.
+
+## [0.14.0] - 2026-12-23
+
+It's a Festivus miracle!
+
+### Added
+
 - Added the `vulkan_rendering` and `vulkan_async_compute` sample cores,
   which build against Vulkan-Headers `vulkan-sdk-1.4.370.0` on every platform.
 - Added `VulkanVideoDriver`, a headless Vulkan video driver

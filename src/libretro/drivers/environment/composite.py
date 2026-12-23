@@ -79,6 +79,7 @@ from libretro.drivers.video import (
 )
 from libretro.drivers.video._utils import has_render_interface
 
+from ._log import make_log_callback
 from .default import DefaultEnvironmentDriver
 from .dict import DictEnvironmentDriver
 
@@ -896,7 +897,7 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
             raise ValueError("RETRO_ENVIRONMENT_GET_LOG_INTERFACE doesn't accept NULL")
 
         if not self._log_callback:
-            self._log_callback = retro_log_callback(log=retro_log_printf_t(self._log))
+            self._log_callback = retro_log_callback(log=make_log_callback(self._log))
 
         interface[0] = self._log_callback
         return True

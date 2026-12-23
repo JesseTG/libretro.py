@@ -35,13 +35,17 @@ to write a ``printf``-style message to the frontend's log.
 
 :param level: A :class:`.LogLevel` that classifies the severity of the message.
 :param fmt: The format string to log, as a :obj:`bytes`-like object.
+    A ``%`` in it starts a conversion.
+    Cores that format their own messages should log them with ``"%s"``,
+    or else a ``%`` in one can garble it or crash the process.
 
 .. warning::
     :c:type:`retro_log_printf_t` normally has ``printf``-style variadic arguments,
-    but :mod:`!ctypes` :python-issue:`doesn't currently support variadic callbacks <135620>`.
+    but :mod:`!ctypes` :python-issue:`doesn't currently support variadic callbacks <135620>`,
+    so a Python function of this type only gets the format string.
 
-    As a workaround, your :class:`.Core` can format log messages with ``sprintf`` or similar,
-    then pass the result as the format string.
+    :class:`.CompositeEnvironmentDriver` gives the core a C function instead,
+    which applies the arguments before calling :meth:`.LogDriver.log`.
 
 Corresponds to :c:type:`retro_log_printf_t` in ``libretro.h``.
 

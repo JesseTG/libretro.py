@@ -26,10 +26,25 @@ endif()
 
 option(LIBRETRO_PY_BUILD_CORES "Build sample libretro cores" ON)
 
+include(LibretroCommon)
+
+# libretro.py's own C code, for drivers and utilities that Python alone can't provide.
+# Not a sample core, so LIBRETRO_PY_BUILD_CORES doesn't affect it.
+add_library(_libretropy MODULE
+    src/libretro/drivers/environment/_log.c
+)
+target_link_libraries(_libretropy PRIVATE libretro::common)
+set_target_properties(_libretropy PROPERTIES PREFIX "")
+if(APPLE)
+    set_target_properties(_libretropy PROPERTIES SUFFIX ".dylib")
+elseif(MINGW)
+    target_link_options(_libretropy PRIVATE -static)
+endif()
+install(TARGETS _libretropy LIBRARY DESTINATION "libretro")
+
 include(SampleCore)
 
 if(LIBRETRO_PY_BUILD_CORES)
-    include(LibretroCommon)
     include(LibretroSamples)
     add_subdirectory(cores/custom)
 endif()
