@@ -1,11 +1,11 @@
-"""Unit tests for :class:`ArrayVideoDriver`'s frame buffer."""
+"""Unit tests for :class:`ArrayVideoDriver`'s frame buffer and screenshots."""
 
 from __future__ import annotations
 
 import pytest
 
 from libretro.api import retro_game_geometry, retro_system_av_info, retro_system_timing
-from libretro.api.video import PixelFormat
+from libretro.api.video import PixelFormat, Rotation
 from libretro.drivers import ArrayVideoDriver, FrameBufferSpecial
 
 WIDTH = 4
@@ -66,6 +66,27 @@ def test_a_larger_frame_grows_the_buffer(video: ArrayVideoDriver) -> None:
     assert screenshot is not None
     assert (screenshot.width, screenshot.height) == (WIDTH, HEIGHT)
     assert bytes(screenshot.data) == rgba(frame)
+
+
+@pytest.mark.parametrize("rotation", Rotation)
+def test_screenshots_are_rotated(video: ArrayVideoDriver, rotation: Rotation) -> None:
+    video.system_av_info = av_info(WIDTH, HEIGHT)
+    video.rotation = rotation
+    frame = xrgb8888_frame(WIDTH, HEIGHT)
+    video.refresh(memoryview(frame), WIDTH, HEIGHT, PITCH)
+
+    pixels = rgba(frame)
+    rows = [
+        [pixels[(y * WIDTH + x) * 4 :][:4] for x in range(WIDTH)]  # Top row first
+        for y in range(HEIGHT)
+    ]
+    for _ in range(rotation):  # Turn it counter-clockwise by 90 degrees
+        rows = [list(column) for column in zip(*rows)][::-1]
+
+    screenshot = video.screenshot()
+    assert screenshot is not None
+    assert (screenshot.width, screenshot.height) == (len(rows[0]), len(rows))
+    assert bytes(screenshot.data) == b"".join(pixel for row in rows for pixel in row)
 
 
 def test_the_first_frame_is_kept_without_reinit(video: ArrayVideoDriver) -> None:

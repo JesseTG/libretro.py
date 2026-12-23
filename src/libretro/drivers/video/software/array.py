@@ -153,7 +153,7 @@ class ArrayVideoDriver(VideoViewsMixin):
                 delta_y = self._frame_dims.width * 4
                 is_sideways = False
             case Rotation.NINETY:
-                start_y = (self._frame_dims.width - 4) * self._frame_dims.height * 4
+                start_y = (self._frame_dims.width - 1) * self._frame_dims.height * 4
                 delta_x = self._frame_dims.height * -4
                 delta_y = 4
                 is_sideways = True
