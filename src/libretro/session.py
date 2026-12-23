@@ -391,10 +391,10 @@ def _to_log_driver[L: LogDriver](log: LogDriverArg[L]) -> L | None | LoggerLogDr
     match log:
         case Callable():
             return log()
+        case Logger():  # Has a log method, so it would match LogDriver too
+            return LoggerLogDriver(log)
         case LogDriver() | None:
             return log
-        case Logger():
-            return LoggerLogDriver(log)
         case _:
             raise TypeError(
                 f"Expected LogDriver, a callable that returns one, or None; got {type(log).__name__}"

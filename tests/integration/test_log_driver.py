@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from typing import override
+import logging
+from typing import assert_type, override
 
 import pytest
 
 from libretro.api import LogLevel
-from libretro.drivers import LogDriver
+from libretro.drivers import LogDriver, LoggerLogDriver
 from libretro.error import CallbackExceptionGroup
 from libretro.session import Session
 
@@ -56,6 +57,19 @@ def test_default_log_driver_forwards_finished_messages(
 
     # The core logs the same text twice, once without arguments and once with
     assert caplog.messages == ["0123 test", "0123 test"]
+
+
+def test_session_wraps_a_logger(
+    load_core: SampleCoreLoader, caplog: pytest.LogCaptureFixture
+) -> None:
+    core = load_core("tests", "test_advanced")
+    logger = logging.getLogger(__name__)
+    with caplog.at_level("DEBUG", logger.name), Session(core, None, log=logger) as session:
+        pass
+
+    assert_type(session.log, LoggerLogDriver)
+    assert [(r.name, r.getMessage()) for r in caplog.records] == [(__name__, "0123 test")] * 2
+    assert session.log.records == caplog.records
 
 
 def test_simultaneous_sessions_log_separately(load_core: SampleCoreLoader) -> None:

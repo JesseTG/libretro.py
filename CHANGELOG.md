@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which printed messages once per driver and kept every driver alive.
 - `LoggerLogDriver.records` now holds only the driver's own messages,
   including with a custom logger, where it used to stay empty.
+- `Session` now wraps a `Logger` passed as `log` in a `LoggerLogDriver`, as documented.
+  It used to lose the core's messages.
 
 ## [0.14.0] - 2026-12-23
 
