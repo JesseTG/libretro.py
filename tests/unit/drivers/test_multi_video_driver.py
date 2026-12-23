@@ -73,17 +73,14 @@ class GlVideoDriver(LoggingVideoDriver):
         self.current_framebuffer: int | None = FRAMEBUFFER
         self.shared_context: bool = False
 
-    def get_proc_address(self, sym: bytes) -> retro_proc_address_t | None:  # noqa: ARG002
-        return retro_proc_address_t(1)
+    def get_proc_address(self, sym: bytes) -> retro_proc_address_t | None:
+        return retro_proc_address_t(1) if sym == b"glClear" else None
 
     def create_shared_context(self) -> retro_hw_shared_context | None:
         return retro_hw_shared_context(1)
 
-    def make_shared_context_current(
-        self,
-        context: retro_hw_shared_context,  # noqa: ARG002
-        current: bool,
-    ) -> bool:
+    def make_shared_context_current(self, context: retro_hw_shared_context, current: bool) -> bool:
+        self.log.append(f"make shared context {context.id} current")
         return current
 
     def destroy_shared_context(self, context: retro_hw_shared_context) -> None:
@@ -610,7 +607,7 @@ def test_live_members_come_from_the_current_driver() -> None:
     assert context is not None
     assert multi.make_shared_context_current(context, True)
     multi.destroy_shared_context(context)
-    assert gl.log[-1] == "destroy shared context 1"
+    assert gl.log[-2:] == ["make shared context 1 current", "destroy shared context 1"]
 
     multi.reinit()
     assert not multi.current_framebuffer
