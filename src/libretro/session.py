@@ -1199,10 +1199,7 @@ class Session(
         :return: :obj:`True` if a :class:`.CoreShutDownException` should be suppressed.
         """
         video = self._video
-        if (
-            isinstance(video, HardwareRenderVideoDriver)
-            and video.active_context != HardwareContext.NONE
-        ):
+        if isinstance(video, HardwareRenderVideoDriver):
             # Call the core's context_destroy immediately before retro_unload_game,
             # like RetroArch's core_unload_game does; cores expect their emulated
             # system to still exist at that point (e.g. SwanStation, PPSSPP).

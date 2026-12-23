@@ -30,7 +30,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from libretro.api.video import HardwareContext, PixelFormat
+from libretro.api.video import (
+    HardwareContext,
+    PixelFormat,
+    retro_hw_context_reset_t,
+    retro_hw_render_callback,
+)
 from libretro.drivers import ArrayVideoDriver, FrameBufferSpecial, Screenshot
 from libretro.session import Session
 
@@ -425,6 +430,37 @@ def test_collecting_one_driver_leaves_another_working(load_core: SampleCoreLoade
             f"Frame #{frame.index} ({frame.kind}, {frame.width}x{frame.height}) "
             f"is not four equal quadrants: {census}"
         )
+
+
+@pytest.mark.parametrize("gives_up", [False, True])
+def test_leaving_the_session_destroys_the_context(
+    load_core: SampleCoreLoader, gives_up: bool
+) -> None:
+    """
+    The core hears about it even if it asked to stop using OpenGL,
+    as its context lasts until the driver is next reinitialized.
+    """
+    log: list[str] = []
+    reset = retro_hw_context_reset_t(lambda: log.append("reset"))
+    destroy = retro_hw_context_reset_t(lambda: log.append("destroy"))
+    core = load_core("custom", "video_query_test")
+    with Session(core, None, video=ModernGlVideoDriver) as session:
+        session.video.set_context(
+            retro_hw_render_callback(
+                context_type=HardwareContext.OPENGL_CORE,
+                context_reset=reset,
+                context_destroy=destroy,
+                version_major=3,
+                version_minor=3,
+            )
+        )
+        session.video.reinit()
+        if gives_up:
+            session.video.set_context(retro_hw_render_callback(context_type=HardwareContext.NONE))
+
+        assert log == ["reset"]
+
+    assert log == ["reset", "destroy"]
 
 
 def test_a_driver_alive_at_exit_is_released_quietly(load_core: SampleCoreLoader) -> None:
