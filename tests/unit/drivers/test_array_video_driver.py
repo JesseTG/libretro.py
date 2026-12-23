@@ -150,6 +150,15 @@ def test_screenshots_are_rotated(video: ArrayVideoDriver, rotation: Rotation) ->
     assert bytes(screenshot.data) == b"".join(pixel for row in rows for pixel in row)
 
 
+def test_screenshots_need_rows_that_fit_the_format(video: ArrayVideoDriver) -> None:
+    """A core that asks for XRGB8888 but sends 16-bit pixels has a bug, so don't hide it."""
+    video.system_av_info = av_info(WIDTH, HEIGHT)
+    video.refresh(memoryview(bytes(WIDTH * 2 * HEIGHT)), WIDTH, HEIGHT, WIDTH * 2)
+
+    with pytest.raises(ValueError, match="XRGB8888"):
+        video.screenshot()
+
+
 def test_the_first_frame_is_kept_without_reinit(video: ArrayVideoDriver) -> None:
     """A frame that arrives before any AV info is stored, not just used to size the buffer."""
     frame = xrgb8888_frame(WIDTH, HEIGHT)
