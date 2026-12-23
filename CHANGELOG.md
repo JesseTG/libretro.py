@@ -99,6 +99,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Fixed `RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE` writing the interface struct
+  by value instead of writing a pointer to it.
+- Fixed VFS file opens failing for the `WRITE | UPDATE_EXISTING` access mode
+  (affected e.g. Flycast).
+- The VFS `seek` handler now returns 0 on success instead of the new position.
+  libretro.h documents returning the position,
+  but RetroArch returns 0 for ordinary buffered files
+  and cores are written against that behavior
+  (PPSSPP treats any non-zero return as an error,
+  making every file appear empty under a spec-conforming frontend).
+- Fixed core options without an explicit default value tripping an assertion;
+  libretro.h treats the first value as the default (affected e.g. Mupen64Plus-Next).
+- Added `HardwareRenderVideoDriver.destroy_hw_context()`,
+  which calls the core's `context_destroy` without releasing
+  the driver's own graphics resources.
+  `Session` now calls it immediately before `retro_unload_game`
+  (matching RetroArch's `core_unload_game`),
+  then releases the video driver's GPU resources after `retro_deinit`,
+  because cores may have background threads submitting GPU work
+  until unload stops them.
+  Fixes crashes on session teardown with SwanStation, PPSSPP,
+  mupen64plus-next (paraLLEl-RDP), and Azahar.
+- `MultiVideoDriver` now shuts down the outgoing video driver
+  (including its hardware context) when switching drivers at runtime.
 - `RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT` now returns `false`
   with a driver that doesn't use OpenGL,
   rather than raising `NotImplementedError`.
@@ -307,30 +331,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   which broke or hung any other `ModernGlVideoDriver` in the same process.
 - Fixed `ModernGlVideoDriver.__del__` raising `AttributeError`
   for a driver whose `__init__` raised.
-- Fixed `RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE` writing the interface struct
-  by value instead of writing a pointer to it.
-- Fixed VFS file opens failing for the `WRITE | UPDATE_EXISTING` access mode
-  (affected e.g. Flycast).
-- The VFS `seek` handler now returns 0 on success instead of the new position.
-  libretro.h documents returning the position,
-  but RetroArch returns 0 for ordinary buffered files
-  and cores are written against that behavior
-  (PPSSPP treats any non-zero return as an error,
-  making every file appear empty under a spec-conforming frontend).
-- Fixed core options without an explicit default value tripping an assertion;
-  libretro.h treats the first value as the default (affected e.g. Mupen64Plus-Next).
-- Added `VideoDriver.destroy_hw_context()`,
-  which calls the core's `context_destroy` without releasing
-  the driver's own graphics resources.
-  `Session` now calls it immediately before `retro_unload_game`
-  (matching RetroArch's `core_unload_game`),
-  then releases the video driver's GPU resources after `retro_deinit`,
-  because cores may have background threads submitting GPU work
-  until unload stops them.
-  Fixes crashes on session teardown with SwanStation, PPSSPP,
-  mupen64plus-next (paraLLEl-RDP), and Azahar.
-- `MultiVideoDriver` now shuts down the outgoing video driver
-  (including its hardware context) when switching drivers at runtime.
 
 ## [0.12.0] - 2026-09-22
 
