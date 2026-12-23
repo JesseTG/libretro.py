@@ -23,13 +23,20 @@ from libretro.api.video import (
     MemoryAccess,
     PixelFormat,
     Rotation,
+    VideoScreenFormat,
     VideoViewsStatus,
+    retro_display_metadata,
     retro_framebuffer,
+    retro_hdr_metadata,
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface,
     retro_hw_render_interface,
     retro_hw_shared_context,
+    retro_hw_upscaler_inputs,
+    retro_hw_upscaler_request,
+    retro_video_screen_buffer,
     retro_video_views,
+    retro_vr_frame_state,
 )
 
 from ..types import AvDriver
@@ -341,6 +348,47 @@ class RenderInterfaceVideoDriver[T: retro_hw_render_interface](VideoDriver, Prot
 
 
 @runtime_checkable
+class DisplayMetadataVideoDriver(VideoDriver, Protocol):
+    """
+    Protocol for video drivers that describe the display and how they present HDR.
+
+    :class:`.CompositeEnvironmentDriver` doesn't use this protocol yet.
+
+    .. seealso::
+
+        :mod:`libretro.api.video.frame`
+            The matching :mod:`ctypes` types.
+    """
+
+    @property
+    @abstractmethod
+    def hdr_metadata(self) -> retro_hdr_metadata | None:
+        """
+        How this driver presents HDR, or :obj:`None` if it can't tell now.
+
+        .. note::
+
+            Corresponds to ``RETRO_ENVIRONMENT_GET_HDR_METADATA``.
+        """
+        ...
+
+    @property
+    @abstractmethod
+    def display_metadata(self) -> retro_display_metadata | None:
+        """
+        What this driver knows about the display, or :obj:`None` if it can't tell now.
+
+        Includes :attr:`hdr_metadata`.
+        Whatever the driver doesn't know is 0.
+
+        .. note::
+
+            Corresponds to ``RETRO_ENVIRONMENT_GET_DISPLAY_METADATA``.
+        """
+        ...
+
+
+@runtime_checkable
 class HardwareRenderVideoDriver(VideoDriver, Protocol):
     """
     Protocol for video drivers that let the core render with a graphics API.
@@ -640,6 +688,56 @@ class ContextNegotiationVideoDriver[T: retro_hw_render_context_negotiation_inter
 
 
 @runtime_checkable
+class UpscalerVideoDriver(HardwareRenderVideoDriver, Protocol):
+    """
+    Protocol for video drivers with a temporal upscaler for the core's hardware-rendered frames.
+
+    :class:`.CompositeEnvironmentDriver` doesn't use this protocol yet.
+
+    .. seealso::
+
+        :mod:`libretro.api.video.upscaler`
+            The matching :mod:`ctypes` types and callback definitions.
+    """
+
+    @abstractmethod
+    def get_upscaler_request(self) -> retro_hw_upscaler_request | None:
+        """
+        Return what the upscaler wants for the next frame.
+
+        The core asks before it renders each frame,
+        as the player may change the settings at any time.
+
+        :return: The upscaler's request,
+            or :obj:`None` if no upscaler is active and the core should render as usual.
+
+        .. note::
+
+            Corresponds to :attr:`.retro_hw_render_upscaler_interface.get_request`.
+        """
+        ...
+
+    @abstractmethod
+    def set_upscaler_inputs(self, inputs: retro_hw_upscaler_inputs | None) -> None:
+        """
+        Set the depth, motion vectors, and jitter of the next frame.
+
+        The core does this before it passes that frame to :meth:`~.VideoDriver.refresh`.
+        The driver shows a frame without inputs as it is.
+
+        :param inputs: The frame's inputs, or :obj:`None` if it has none.
+            Their images stay valid for as long as the frame's own.
+        :raises TypeError: If ``inputs`` is neither
+            a :class:`.retro_hw_upscaler_inputs` nor :obj:`None`.
+
+        .. note::
+
+            Corresponds to :attr:`.retro_hw_render_upscaler_interface.set_inputs`.
+        """
+        ...
+
+
+@runtime_checkable
 class VideoViewsDriver(VideoDriver, Protocol):
     """
     Protocol for video drivers that answer the views environment calls.
@@ -709,14 +807,93 @@ class VideoViewsDriver(VideoDriver, Protocol):
         ...
 
 
+@runtime_checkable
+class VideoScreenBufferDriver(VideoViewsDriver, Protocol):
+    """
+    Protocol for video drivers that lend the core buffers for its screens' own images.
+
+    :class:`.CompositeEnvironmentDriver` doesn't use this protocol yet.
+
+    .. seealso::
+
+        :mod:`libretro.api.video.views`
+            The matching :mod:`ctypes` types.
+    """
+
+    @abstractmethod
+    def get_screen_buffer(
+        self, screen: int, width: int, height: int, format: PixelFormat | VideoScreenFormat
+    ) -> retro_video_screen_buffer | None:
+        """
+        Lend the core a buffer for a screen's image, so that it doesn't need to be copied.
+
+        The core may write to the buffer until
+        this driver accepts it as part of :attr:`~.VideoViewsDriver.views`,
+        the core asks for another one for the same screen,
+        or the content is unloaded.
+        It must stay valid until then, even if the driver is reinitialized.
+
+        :param screen: The number of the screen.
+            It doesn't have to be in :attr:`~.VideoViewsDriver.views` yet.
+        :param width: The width of the image, in pixels.
+        :param height: The height of the image, in pixels.
+        :param format: The format of the image's pixels.
+        :return: The buffer, whose contents are undefined,
+            or :obj:`None` if the driver can't lend one now.
+        :raises TypeError: If any parameter's type is not consistent with this method's signature.
+        :raises ValueError: If ``screen`` is negative
+            or not less than :data:`.RETRO_VIDEO_SCREENS_MAX`,
+            or if the image's width or height is less than 1.
+
+        .. note::
+
+            Corresponds to ``RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER``.
+        """
+        ...
+
+
+@runtime_checkable
+class VrVideoDriver(VideoViewsDriver, Protocol):
+    """
+    Protocol for video drivers that show the core's views in a VR headset.
+
+    :class:`.CompositeEnvironmentDriver` doesn't use this protocol yet.
+
+    .. seealso::
+
+        :mod:`libretro.api.video.vr`
+            The matching :mod:`ctypes` types.
+    """
+
+    @property
+    @abstractmethod
+    def vr_frame_state(self) -> retro_vr_frame_state | None:
+        """
+        Where the player's eyes are in this frame and what they can see,
+        or :obj:`None` if there's no VR session or no valid sample.
+
+        The driver samples it once, right before :meth:`.Core.run`.
+        It stays the same until that returns.
+
+        .. note::
+
+            Corresponds to ``RETRO_ENVIRONMENT_GET_VR_FRAME_STATE``.
+        """
+        ...
+
+
 __all__ = [
     "VideoDriver",
     "SoftwareMappedVideoDriver",
     "RenderInterfaceVideoDriver",
+    "DisplayMetadataVideoDriver",
     "HardwareRenderVideoDriver",
     "OpenGlVideoDriver",
     "ContextNegotiationVideoDriver",
+    "UpscalerVideoDriver",
     "VideoViewsDriver",
+    "VideoScreenBufferDriver",
+    "VrVideoDriver",
     "FrameBufferSpecial",
     "Screenshot",
     "UnsupportedContextError",

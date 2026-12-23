@@ -45,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Added `HardwareRenderMixin` and `ContextNegotiationMixin`,
   which implement what every graphics API has in common
   for `HardwareRenderVideoDriver` and `ContextNegotiationVideoDriver`.
+- Added the `DisplayMetadataVideoDriver`, `UpscalerVideoDriver`,
+  `VideoScreenBufferDriver` and `VrVideoDriver` protocols.
+  No built-in driver implements them yet,
+  and `CompositeEnvironmentDriver` still refuses their environment calls.
 - Added `AvDriver`, the protocol for drivers with a `system_av_info` property.
 - Added `create_shared_context`, `make_shared_context_current`
   and `destroy_shared_context` to `OpenGlVideoDriver`.
