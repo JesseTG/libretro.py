@@ -409,7 +409,10 @@ class HardwareRenderVideoDriver(VideoDriver, Protocol):
 
         .. note::
 
-            Corresponds to ``RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER``.
+            Corresponds to ``RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER``,
+            which returns :obj:`True` only if
+            :attr:`~.HardwareRenderVideoDriver.supported_contexts`
+            has another graphics API for the core to use instead.
         """
         ...
 

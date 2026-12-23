@@ -131,7 +131,7 @@ class MultiVideoDriver(
     def __init__(
         self,
         drivers: DriverMap = DEFAULT_DRIVER_MAP,
-        preferred: HardwareContext = HardwareContext.NONE,
+        preferred: HardwareContext | None = None,
     ):
         """
         Initialize a new multi-video driver with the preferred :class:`.HardwareContext`.
@@ -146,24 +146,19 @@ class MultiVideoDriver(
           Each may return any kind of video driver;
           a hardware-rendering one also works for :attr:`.HardwareContext.NONE`.
 
-        :param preferred: The initial hardware context type to use.
+        :param preferred: The initial :attr:`preferred_context`.
 
         :raises TypeError: If any parameter is not consistent with its documented types.
-        :raises ValueError: If ``drivers`` doesn't contain an entry for both ``preferred`` and :attr:`.HardwareContext.NONE`.
+        :raises ValueError: If ``drivers`` doesn't contain an entry
+            for :attr:`.HardwareContext.NONE`, or for ``preferred`` if it's given.
         """
         if not isinstance(drivers, Mapping):
             raise TypeError(
                 f"Expected drivers to be a Mapping[HardwareContext, () -> VideoDriver], got {type(drivers).__name__}"
             )
 
-        if preferred not in HardwareContext:
-            raise ValueError(f"Invalid hardware context: {preferred}")
-
         if HardwareContext.NONE not in drivers:
             raise ValueError("No video driver for HardwareContext.NONE")
-
-        if preferred not in drivers:
-            raise ValueError(f"No video driver for preferred hardware context: {preferred}")
 
         if not all(isinstance(k, HardwareContext) for k in drivers.keys()):
             raise TypeError("All keys in 'drivers' must be HardwareContext instances")
@@ -171,10 +166,13 @@ class MultiVideoDriver(
         if not all(callable(v) for v in drivers.values()):
             raise TypeError("All values in 'drivers' must be callable")
 
-        self._preferred = preferred
         self._drivers = dict(drivers)
         self._supported_contexts = frozenset(self._drivers.keys())
         self._system_av_info: retro_system_av_info | None = None
+
+        self._preferred: HardwareContext | None = None
+        if preferred is not None:
+            self.preferred_context = preferred
 
         # Held for the next driver that can use them
         self._shared_context = False
@@ -288,6 +286,15 @@ class MultiVideoDriver(
     @property
     @override
     def preferred_context(self) -> HardwareContext | None:
+        """
+        The context that this driver tells the core to request,
+        or :obj:`None` to refuse :attr:`.EnvironmentCall.GET_PREFERRED_HW_RENDER`.
+
+        The core may still request any of :attr:`supported_contexts`.
+
+        :raises TypeError: If set to anything other than a :class:`.HardwareContext`.
+        :raises ValueError: If set to a context without a driver.
+        """
         return self._preferred
 
     @preferred_context.setter
@@ -297,7 +304,7 @@ class MultiVideoDriver(
             raise TypeError(f"Expected a HardwareContext, got {type(context).__name__}")
 
         if context not in self._supported_contexts:
-            raise ValueError(f"Unsupported hardware context: {context}")
+            raise ValueError(f"No video driver for {context!r}")
 
         self._preferred = context
 

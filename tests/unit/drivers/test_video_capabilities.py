@@ -6,7 +6,7 @@ and for what :class:`.CompositeEnvironmentDriver` tells the core without them.
 from __future__ import annotations
 
 from collections.abc import Callable
-from ctypes import Structure, c_void_p
+from ctypes import Structure, c_int, c_void_p
 from typing import TYPE_CHECKING
 
 import pytest
@@ -21,6 +21,7 @@ from libretro.api import (
     retro_hw_render_context_negotiation_interface_vulkan,
     retro_hw_shared_context,
 )
+from libretro.ctypes import c_void_ptr
 from libretro.drivers import (
     ArrayVideoDriver,
     ContextNegotiationVideoDriver,
@@ -151,6 +152,34 @@ def test_a_driver_without_the_protocol_refuses_the_call(
     before = bytes(data)
     assert not env_call(composite(ArrayVideoDriver()), call, data)
     assert bytes(data) == before
+
+
+@pytest.mark.parametrize(
+    ("driver", "context", "others"),
+    [
+        pytest.param(ArrayVideoDriver, HardwareContext.NONE, False, id="array"),
+        pytest.param(_moderngl, HardwareContext.OPENGL_CORE, True, id="moderngl"),
+        pytest.param(
+            _vulkan, HardwareContext.VULKAN, False, id="vulkan", marks=pytest.mark.vulkan
+        ),
+        pytest.param(MultiVideoDriver, UNTOUCHED, False, id="multi"),
+    ],
+)
+def test_preferred_context(driver: Callable[[], VideoDriver], context: int, others: bool) -> None:
+    """The core gets the driver's preferred API, and whether it may request any other."""
+    preferred = c_int(UNTOUCHED)
+
+    result = env_call(composite(driver()), EnvironmentCall.GET_PREFERRED_HW_RENDER, preferred)
+
+    assert result == others
+    assert preferred.value == context
+
+
+@pytest.mark.parametrize("driver", [ArrayVideoDriver, PlainHardwareVideoDriver])
+def test_preferred_context_needs_somewhere_to_go(driver: Callable[[], VideoDriver]) -> None:
+    env = composite(driver())
+    with pytest.raises(ValueError, match="NULL"):
+        env.environment(EnvironmentCall.GET_PREFERRED_HW_RENDER, c_void_ptr(None))
 
 
 def test_shared_context_is_off_without_opengl() -> None:

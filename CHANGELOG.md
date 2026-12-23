@@ -72,6 +72,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   This includes views, which it used to accept for any driver.
 - `MultiVideoDriver` now creates its driver for `HardwareContext.NONE` in its constructor,
   and each of the others when the core requests its context.
+- `RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER` now reports
+  the video driver's `preferred_context`,
+  and returns `true` if the driver supports another graphics API.
+- `MultiVideoDriver`'s `preferred` parameter, which had no effect,
+  now sets what the call reports.
+  It defaults to `None`, which refuses the call.
 - `MultiVideoDriver.system_av_info` is now `None` until it's set,
   rather than raising `RuntimeError`.
 - `ModernGlVideoDriver.set_context` and `MultiVideoDriver.set_context`
@@ -82,6 +88,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **BREAKING:** Removed `SoftwareVideoDriver`.
   Implement `VideoDriver` instead.
+- **BREAKING:** Removed the `preferred_hw` and `driver_switch_enable` parameters
+  of `Session` and `CompositeEnvironmentDriver`,
+  and the latter's `preferred_hw_render`.
+  Pass `preferred` to `MultiVideoDriver` instead.
 
 ### Fixed
 

@@ -658,8 +658,6 @@ class Session(
         av_enable: AvEnableFlags | None = AvEnableFlags.ALL,
         midi: MidiDriverArg[_Midi] = GeneratorMidiDriver,
         timing: TimingDriverArg[_Timing] = _default_timing_driver,
-        preferred_hw: HardwareContext | None = None,
-        driver_switch_enable: bool | None = False,
         savestate_context: SavestateContext | None = SavestateContext.NORMAL,
         jit_capable: bool | None = True,
         mic: MicDriverArg[_Mic] = GeneratorMicrophoneDriver,
@@ -1004,28 +1002,6 @@ class Session(
 
             Defaults to a :class:`.DefaultTimingDriver` running unblocked at 60 FPS.
 
-        :param preferred_hw: The preferred hardware context to report to the core.
-            May be one of the following:
-
-            :class:`.HardwareContext`
-                Will be reported to the core as-is.
-
-            :obj:`None`
-                The corresponding environment call will be unavailable to the core.
-
-            Defaults to :obj:`None`.
-
-        :param driver_switch_enable: Whether the core may switch hardware rendering drivers
-            at runtime. May be one of the following:
-
-            :class:`bool`
-                Will be reported to the core as-is.
-
-            :obj:`None`
-                The corresponding environment call will be unavailable to the core.
-
-            Defaults to :obj:`False`.
-
         :param savestate_context: The savestate context to report to the core.
             May be one of the following:
 
@@ -1119,8 +1095,6 @@ class Session(
             av_enable=av_enable,
             midi=_to_midi_driver(midi),
             timing=_to_timing_driver(timing),
-            preferred_hw=preferred_hw,
-            driver_switch_enable=driver_switch_enable,
             savestate_context=savestate_context,
             jit_capable=jit_capable,
             mic=_to_mic_driver(mic),

@@ -411,6 +411,57 @@ def test_rotation_is_what_its_driver_can_do() -> None:
         multi.rotation = Rotation.ONE_EIGHTY
 
 
+@pytest.mark.parametrize(
+    ("contexts", "preferred", "others"),
+    [
+        pytest.param([NONE], NONE, False, id="software"),
+        pytest.param([NONE, OPENGL_CORE], NONE, True, id="software-of-2"),
+        pytest.param([NONE, OPENGL_CORE], OPENGL_CORE, False, id="opengl-of-2"),
+        pytest.param([NONE, OPENGL_CORE, VULKAN], OPENGL_CORE, True, id="opengl-of-3"),
+    ],
+)
+def test_tells_the_core_which_context_to_use(
+    contexts: list[HardwareContext], preferred: HardwareContext, others: bool
+) -> None:
+    """The call returns whether the core may use another graphics API instead."""
+    env = composite(MultiVideoDriver(dict.fromkeys(contexts, ArrayVideoDriver), preferred))
+    context = c_int(-1)
+
+    assert env_call(env, EnvironmentCall.GET_PREFERRED_HW_RENDER, context) == others
+    assert context.value == preferred
+
+
+def test_prefers_no_context_unless_told_to() -> None:
+    multi = MultiVideoDriver({NONE: ArrayVideoDriver, OPENGL_CORE: GlVideoDriver})
+    env = composite(multi)
+    context = c_int(-1)
+    assert multi.preferred_context is None
+    assert not env_call(env, EnvironmentCall.GET_PREFERRED_HW_RENDER, context)
+    assert context.value == -1
+
+    multi.preferred_context = NONE
+    assert env_call(env, EnvironmentCall.GET_PREFERRED_HW_RENDER, context)
+    assert context.value == NONE
+
+    del multi.preferred_context
+    assert not env_call(env, EnvironmentCall.GET_PREFERRED_HW_RENDER, context)
+
+
+def test_prefers_only_contexts_in_its_map() -> None:
+    drivers = {NONE: ArrayVideoDriver, OPENGL_CORE: GlVideoDriver}
+    with pytest.raises(ValueError, match="VULKAN"):
+        MultiVideoDriver(drivers, VULKAN)
+    with pytest.raises(TypeError):
+        MultiVideoDriver(drivers, cast(Any, "OPENGL_CORE"))
+
+    multi = MultiVideoDriver(drivers, OPENGL_CORE)
+    with pytest.raises(ValueError, match="VULKAN"):
+        multi.preferred_context = VULKAN
+    with pytest.raises(TypeError):
+        multi.preferred_context = cast(Any, "OPENGL_CORE")
+    assert multi.preferred_context == OPENGL_CORE
+
+
 def test_can_dupe_before_its_initialized() -> None:
     can_dupe = c_bool(False)
     env = composite(MultiVideoDriver({NONE: ArrayVideoDriver}))

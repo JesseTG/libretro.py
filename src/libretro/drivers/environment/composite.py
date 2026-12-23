@@ -124,8 +124,6 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
         av_enable: AvEnableFlags | None = None,
         midi: MidiDriver | None = None,
         timing: TimingDriver | None = None,
-        preferred_hw: HardwareContext | None = None,
-        driver_switch_enable: bool | None = None,
         savestate_context: SavestateContext | None = None,
         jit_capable: bool | None = None,
         mic: MicrophoneDriver | None = None,
@@ -238,18 +236,6 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
         ):
             raise TypeError(f"Expected TimingDriver or None, got {type(timing).__qualname__}")
         self._timing = timing
-
-        if preferred_hw is not None and not isinstance(preferred_hw, HardwareContext):
-            raise TypeError(
-                f"Expected HardwareContext or None, got {type(preferred_hw).__qualname__}"
-            )
-        self._preferred_hw = preferred_hw
-
-        if driver_switch_enable is not None and not isinstance(driver_switch_enable, bool):
-            raise TypeError(
-                f"Expected bool or None, got {type(driver_switch_enable).__qualname__}"
-            )
-        self._driver_switch_enable = driver_switch_enable
 
         if savestate_context is not None and not isinstance(savestate_context, SavestateContext):
             raise TypeError(
@@ -1927,43 +1913,27 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
         # This envcall supports passing NULL to query for support
         return True
 
-    @property
-    def preferred_hw_render(self) -> HardwareContext | None:
-        """
-        Return the preferred :class:`.HardwareContext` exposed to the core, or ``None`` if unset.
-
-        .. seealso::
-
-            :attr:`.EnvironmentCall.GET_PREFERRED_HW_RENDER`
-                The environment call that queries this value.
-        """
-        return self._preferred_hw
-
-    @preferred_hw_render.setter
-    def preferred_hw_render(self, value: HardwareContext) -> None:
-        if not isinstance(value, (int, HardwareContext)):
-            raise TypeError(f"Expected HardwareContext, got {type(value).__name__}")
-
-        self._preferred_hw = HardwareContext(value)
-
-    @preferred_hw_render.deleter
-    def preferred_hw_render(self) -> None:
-        self._preferred_hw = None
-
     @override
     def _get_preferred_hw_render(self, preferred: TypedPointer[retro_hw_context_type]) -> bool:
-        if self._preferred_hw is None:
+        video = self._video
+        if isinstance(video, HardwareRenderVideoDriver):
+            context = video.preferred_context
+            contexts = video.supported_contexts
+        else:
+            context = HardwareContext.NONE
+            contexts = frozenset[HardwareContext]()
+
+        if context is None:
             return False
 
         if not preferred:
             raise ValueError("RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER doesn't accept NULL")
 
-        preferred[0] = self._preferred_hw
+        preferred[0] = context
 
-        # This envcall returns True if the frontend supports the call
-        # *and* the frontend can switch video drivers
-        return bool(self._driver_switch_enable)
-        # TODO: Move RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER to the VideoDriver and _driver_switch_enable to the VideoDriver
+        # False doesn't mean that this call failed,
+        # but that the core can't use any other graphics API
+        return bool(contexts - {HardwareContext.NONE, context})
 
     @override
     def _get_disk_control_interface_version(self, version: TypedPointer[c_uint]) -> bool:
