@@ -30,18 +30,13 @@ class _StderrHandler(logging.StreamHandler[TextIO]):
 _stderr_handler = _StderrHandler()
 
 
-class UnformattedLogDriver(LogDriver):
+class LoggerLogDriver(LogDriver):
     """
     A :class:`.LogDriver` that forwards core log messages
     to a Python :class:`~logging.Logger`.
 
     All received messages are also stored in :attr:`records`
     for later inspection.
-
-    .. seealso::
-
-        :class:`.FormattedLogDriver`
-            Also applies each message's ``printf``-style arguments, but needs compiled code.
     """
 
     _logger: Logger
@@ -81,4 +76,4 @@ class UnformattedLogDriver(LogDriver):
             self._logger.handle(record)
 
 
-__all__ = ["UnformattedLogDriver"]
+__all__ = ["LoggerLogDriver"]

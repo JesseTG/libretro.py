@@ -7,7 +7,7 @@ from typing import override
 import pytest
 
 from libretro.api import LogLevel
-from libretro.drivers import FormattedLogDriver
+from libretro.drivers import LogDriver
 from libretro.error import CallbackExceptionGroup
 from libretro.session import Session
 
@@ -23,12 +23,14 @@ LOG_TEST_MESSAGES = [
     (LogLevel.INFO, b"0.5 1.5 2.5 3.5 4.5 5.5 6.5 7.5 8.5 9.5"),
     (LogLevel.INFO, b"1 0.25 two 2.25 3 4.25 five 6.25"),
     (LogLevel.INFO, b"7".rjust(5000, b"0")),
+    (LogLevel.INFO, b"loaded 100%"),
+    (LogLevel.INFO, b"100% natural"),
+    (LogLevel.INFO, b"Read%20The%20Manual"),
 ]
 
 
-class RecordingLogDriver(FormattedLogDriver):
+class RecordingLogDriver(LogDriver):
     def __init__(self) -> None:
-        super().__init__()
         self.messages: list[tuple[LogLevel, bytes]] = []
 
     @override
@@ -36,7 +38,7 @@ class RecordingLogDriver(FormattedLogDriver):
         self.messages.append((level, fmt))
 
 
-def test_formatted_log_driver_applies_arguments(load_core: SampleCoreLoader) -> None:
+def test_log_driver_receives_finished_messages(load_core: SampleCoreLoader) -> None:
     core = load_core("custom", "log_test")
     log = RecordingLogDriver()
     with Session(core, None, log=log):
@@ -45,11 +47,11 @@ def test_formatted_log_driver_applies_arguments(load_core: SampleCoreLoader) -> 
     assert log.messages == LOG_TEST_MESSAGES
 
 
-def test_formatted_log_driver_forwards_to_logger(
+def test_default_log_driver_forwards_finished_messages(
     load_core: SampleCoreLoader, caplog: pytest.LogCaptureFixture
 ) -> None:
     core = load_core("tests", "test_advanced")
-    with caplog.at_level("DEBUG", "libretro"), Session(core, None, log=FormattedLogDriver):
+    with caplog.at_level("DEBUG", "libretro"), Session(core, None):
         pass
 
     # The core logs the same text twice, once without arguments and once with
@@ -66,8 +68,8 @@ def test_simultaneous_sessions_log_separately(load_core: SampleCoreLoader) -> No
     assert inner.messages == LOG_TEST_MESSAGES
 
 
-def test_exceptions_in_formatted_log_driver_reach_session(load_core: SampleCoreLoader) -> None:
-    class BrokenLogDriver(FormattedLogDriver):
+def test_exceptions_in_log_driver_reach_session(load_core: SampleCoreLoader) -> None:
+    class BrokenLogDriver(LogDriver):
         @override
         def log(self, level: LogLevel, fmt: bytes) -> None:
             raise ValueError(fmt)

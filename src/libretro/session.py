@@ -55,6 +55,7 @@ from libretro.drivers import (
     LedDriver,
     LocationDriver,
     LogDriver,
+    LoggerLogDriver,
     LoggerMessageDriver,
     MessageDriver,
     MicrophoneDriver,
@@ -72,7 +73,6 @@ from libretro.drivers import (
     StandardContentDriver,
     TempDirPathDriver,
     TimingDriver,
-    UnformattedLogDriver,
     UserDriver,
     VideoDriver,
 )
@@ -384,17 +384,17 @@ def _to_log_driver[L: LogDriver](log: Callable[[], L | None]) -> L | None: ...
 
 
 @overload
-def _to_log_driver(log: Logger) -> UnformattedLogDriver: ...
+def _to_log_driver(log: Logger) -> LoggerLogDriver: ...
 
 
-def _to_log_driver[L: LogDriver](log: LogDriverArg[L]) -> L | None | UnformattedLogDriver:
+def _to_log_driver[L: LogDriver](log: LogDriverArg[L]) -> L | None | LoggerLogDriver:
     match log:
         case Callable():
             return log()
         case LogDriver() | None:
             return log
         case Logger():
-            return UnformattedLogDriver(log)
+            return LoggerLogDriver(log)
         case _:
             raise TypeError(
                 f"Expected LogDriver, a callable that returns one, or None; got {type(log).__name__}"
@@ -571,7 +571,7 @@ _Option = TypeVar("_Option", bound=OptionDriver | None, default=DictOptionDriver
 _Path = TypeVar("_Path", bound=PathDriver | None, default=TempDirPathDriver)
 _Rumble = TypeVar("_Rumble", bound=RumbleDriver | None, default=DictRumbleDriver)
 _Sensor = TypeVar("_Sensor", bound=SensorDriver | None, default=IterableSensorDriver)
-_Log = TypeVar("_Log", bound=LogDriver | None, default=UnformattedLogDriver)
+_Log = TypeVar("_Log", bound=LogDriver | None, default=LoggerLogDriver)
 _Perf = TypeVar("_Perf", bound=PerfDriver | None, default=DefaultPerfDriver)
 _User = TypeVar("_User", bound=UserDriver | None, default=DefaultUserDriver)
 _Vfs = TypeVar("_Vfs", bound=FileSystemDriver | None, default=DefaultFileSystemDriver)
@@ -649,7 +649,7 @@ class Session(
         rumble: RumbleDriverArg[_Rumble] = DictRumbleDriver,
         sensor: SensorDriverArg[_Sensor] = IterableSensorDriver,
         camera: CameraDriverArg[CameraDriver] = None,
-        log: LogDriverArg[_Log] = UnformattedLogDriver,
+        log: LogDriverArg[_Log] = LoggerLogDriver,
         perf: PerfDriverArg[_Perf] = DefaultPerfDriver,
         location: LocationDriverArg[LocationDriver] = None,
         user: UserDriverArg[_User] = DefaultUserDriver,
@@ -884,7 +884,7 @@ class Session(
                 Will be used as-is.
 
             :class:`~logging.Logger`
-                Will be wrapped in an :class:`.UnformattedLogDriver`
+                Will be wrapped in a :class:`.LoggerLogDriver`
                 that forwards core log messages to the given logger.
 
             :class:`~collections.abc.Callable` () -> :class:`.LogDriver` | :obj:`None`
@@ -893,7 +893,7 @@ class Session(
             :obj:`None`
                 The log interface will be unavailable to the core.
 
-            Defaults to an :class:`.UnformattedLogDriver` with its default configuration.
+            Defaults to a :class:`.LoggerLogDriver` with its default configuration.
 
         :param perf: The performance-counter driver. May be one of the following:
 

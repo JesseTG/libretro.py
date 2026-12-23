@@ -1,5 +1,5 @@
 """
-Unit tests for how :class:`.FormattedLogDriver` manages its C functions.
+Unit tests for :class:`.CompositeEnvironmentDriver`'s ``GET_LOG_INTERFACE``.
 
 ``tests/integration/test_log_driver.py`` covers the formatting itself,
 since only compiled code calls variadic functions the way that cores do.
@@ -18,19 +18,19 @@ from typing import Any, override
 
 import pytest
 
+from libretro._library import find_shared_library
 from libretro.api import EnvironmentCall, LogLevel, retro_log_callback
 from libretro.drivers import (
     ArrayAudioDriver,
     ArrayVideoDriver,
     CompositeEnvironmentDriver,
-    FormattedLogDriver,
     IterableInputDriver,
+    LogDriver,
 )
 
 
-class RecordingLogDriver(FormattedLogDriver):
+class RecordingLogDriver(LogDriver):
     def __init__(self) -> None:
-        super().__init__()
         self.messages: list[bytes] = []
 
     @override
@@ -40,10 +40,10 @@ class RecordingLogDriver(FormattedLogDriver):
 
 @pytest.fixture
 def driver() -> RecordingLogDriver:
-    try:
-        return RecordingLogDriver()
-    except ImportError as exc:
-        pytest.skip(str(exc))
+    if not find_shared_library("libretro", "_libretropy"):
+        pytest.skip("libretro.py was installed without compiled code")
+
+    return RecordingLogDriver()
 
 
 @pytest.fixture
@@ -53,7 +53,7 @@ def no_automatic_gc() -> Iterator[None]:
     gc.enable()
 
 
-def make_env(log: FormattedLogDriver) -> CompositeEnvironmentDriver:
+def make_env(log: LogDriver) -> CompositeEnvironmentDriver:
     return CompositeEnvironmentDriver(
         audio=ArrayAudioDriver(),
         input=IterableInputDriver(),
@@ -147,7 +147,7 @@ def test_waits_for_a_garbage_collection_on_another_thread(driver: RecordingLogDr
 
 def test_too_many_environment_drivers(driver: RecordingLogDriver) -> None:
     envs: list[CompositeEnvironmentDriver] = []
-    with pytest.raises(RuntimeError, match="callbacks are in use"):
+    with pytest.raises(RuntimeError, match="at once"):
         for _ in range(200):
             env = make_env(driver)
             get_callback(env)
@@ -159,11 +159,15 @@ def test_too_many_environment_drivers(driver: RecordingLogDriver) -> None:
     assert driver.messages == [b"1", b"2"]
 
 
-def test_missing_library(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_driver_receives_format_strings_without_compiled_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     def find_nothing(_package: str, _stem: str) -> None:
         return None
 
-    monkeypatch.setattr("libretro.drivers.log.formatted._pool", None)
-    monkeypatch.setattr("libretro.drivers.log.formatted.find_shared_library", find_nothing)
-    with pytest.raises(ImportError, match="UnformattedLogDriver"):
-        FormattedLogDriver()
+    monkeypatch.setattr("libretro.drivers.environment._log._pool", None)
+    monkeypatch.setattr("libretro.drivers.environment._log.find_shared_library", find_nothing)
+    driver = RecordingLogDriver()
+    env = make_env(driver)
+    get_callback(env)(LogLevel.INFO, b"%s has %d lives", b"Player 1", 3)
+    assert driver.messages == [b"%s has %d lives"]

@@ -31,7 +31,7 @@ include(LibretroCommon)
 # libretro.py's own C code, for drivers and utilities that Python alone can't provide.
 # Not a sample core, so LIBRETRO_PY_BUILD_CORES doesn't affect it.
 add_library(_libretropy MODULE
-    src/libretro/drivers/log/formatted.c
+    src/libretro/drivers/environment/_log.c
 )
 target_link_libraries(_libretropy PRIVATE libretro::common)
 set_target_properties(_libretropy PROPERTIES PREFIX "")

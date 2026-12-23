@@ -35,8 +35,15 @@ static bool log_load_game(const struct retro_game_info *info)
     log(RETRO_LOG_INFO, "%d %.2f %s %.2f %d %.2f %s %.2f",
         1, 0.25, "two", 2.25, 3, 4.25, "five", 6.25);
 
-    /* Longer than the driver's stack buffer */
+    /* Longer than the callback's stack buffer */
     log(RETRO_LOG_INFO, "%0*d", 5000, 7);
+
+    /* Finished messages that aren't valid format strings.
+     * Formatting the last two would end the process on Windows.
+     */
+    log(RETRO_LOG_INFO, "loaded 100%");
+    log(RETRO_LOG_INFO, "100% natural");
+    log(RETRO_LOG_INFO, "Read%20The%20Manual");
 
     return true;
 }

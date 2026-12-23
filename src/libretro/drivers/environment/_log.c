@@ -1,15 +1,17 @@
-/* formatted.c — formats log messages for FormattedLogDriver,
+/* _log.c — formats log messages for CompositeEnvironmentDriver,
  * since ctypes callbacks can't read variadic arguments.
  *
  * retro_log_printf_t takes no user data,
  * so callers can only be told apart by which function they were given.
- * formatted.py lends each copy to one environment driver at a time.
+ * _log.py lends each copy to one environment driver at a time.
  */
 
 #include <stdarg.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include <libretro.h>
 
@@ -35,6 +37,46 @@ RETRO_API const size_t libretro_py_log_slot_count = SLOT_COUNT;
 /* NULL where the callback isn't lent out */
 RETRO_API log_sink_t libretro_py_log_sinks[SLOT_COUNT];
 
+/* Skips a width or precision */
+static const char *skip_number(const char *fmt)
+{
+    return *fmt == '*' ? fmt + 1 : fmt + strspn(fmt, "0123456789");
+}
+
+/* Whether every conversion in fmt is standard and isn't %n.
+ * Finished messages can break this by accident, as "100% natural" does with its "% n".
+ * vsnprintf could crash on those, and on Windows it ends the process on purpose.
+ */
+static bool is_valid_format(const char *fmt)
+{
+    for (fmt = strchr(fmt, '%'); fmt; fmt = strchr(fmt + 1, '%')) {
+        const char *conversions = "diouxXcspfFeEgGaA";
+
+        if (*++fmt == '%')
+            continue;
+
+        fmt = skip_number(fmt + strspn(fmt, "-+ #0"));
+        if (*fmt == '.')
+            fmt = skip_number(fmt + 1);
+
+        if (strncmp(fmt, "hh", 2) == 0 || strncmp(fmt, "ll", 2) == 0) {
+            fmt += 2;
+        } else if (strncmp(fmt, "I64", 3) == 0 || strncmp(fmt, "I32", 3) == 0) {
+            fmt += 3; /* Not standard, but common on Windows */
+        } else if (*fmt == 'L') {
+            fmt++;
+            conversions = "fFeEgGaA";
+        } else if (*fmt && strchr("hljzt", *fmt)) {
+            fmt++;
+        }
+
+        if (!*fmt || !strchr(conversions, *fmt))
+            return false;
+    }
+
+    return true;
+}
+
 static void format(log_sink_t sink, enum retro_log_level level, const char *fmt, va_list args)
 {
     char buffer[1024];
@@ -46,7 +88,7 @@ static void format(log_sink_t sink, enum retro_log_level level, const char *fmt,
         return; /* The environment driver is gone */
 
     va_copy(args_again, args);
-    length = fmt ? vsnprintf(buffer, sizeof(buffer), fmt, args) : -1;
+    length = fmt && is_valid_format(fmt) ? vsnprintf(buffer, sizeof(buffer), fmt, args) : -1;
 
     if (length >= (int)sizeof(buffer)) {
         message = malloc((size_t)length + 1);
@@ -57,7 +99,7 @@ static void format(log_sink_t sink, enum retro_log_level level, const char *fmt,
     }
     va_end(args_again);
 
-    /* If formatting failed, show what the core sent */
+    /* If it couldn't be formatted, show what the core sent */
     sink(level, length < 0 ? fmt : message);
 
     if (message != buffer)

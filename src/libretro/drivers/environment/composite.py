@@ -54,7 +54,7 @@ from libretro.drivers.content import ContentDriver
 from libretro.drivers.input import InputDriver
 from libretro.drivers.led import LedDriver
 from libretro.drivers.location import LocationDriver
-from libretro.drivers.log import FormattedLogDriver, LogDriver
+from libretro.drivers.log import LogDriver
 from libretro.drivers.message import MessageDriver
 from libretro.drivers.microphone import MicrophoneDriver
 from libretro.drivers.midi import MidiDriver
@@ -79,6 +79,7 @@ from libretro.drivers.video import (
 )
 from libretro.drivers.video._utils import has_render_interface
 
+from ._log import make_log_callback
 from .default import DefaultEnvironmentDriver
 from .dict import DictEnvironmentDriver
 
@@ -896,12 +897,7 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
             raise ValueError("RETRO_ENVIRONMENT_GET_LOG_INTERFACE doesn't accept NULL")
 
         if not self._log_callback:
-            if isinstance(self._log_driver, FormattedLogDriver):
-                log = self._log_driver.make_callback(self._log)
-            else:
-                log = retro_log_printf_t(self._log)
-
-            self._log_callback = retro_log_callback(log=log)
+            self._log_callback = retro_log_callback(log=make_log_callback(self._log))
 
         interface[0] = self._log_callback
         return True
