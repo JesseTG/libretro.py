@@ -20,6 +20,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so creating one raises `ImportError` on the pure-Python wheel.
 - Added the `log_test` sample core.
 
+### Fixed
+
+- `UnformattedLogDriver` no longer adds another handler to the `libretro` logger
+  each time one is created,
+  which printed messages once per driver and kept every driver alive.
+- `UnformattedLogDriver.records` now holds only the driver's own messages,
+  including with a custom logger, where it used to stay empty.
+
 ## [0.14.0] - 2026-12-23
 
 It's a Festivus miracle!
