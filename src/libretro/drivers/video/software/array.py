@@ -64,11 +64,17 @@ class ArrayVideoDriver(VideoViewsMixin):
                 frameview = memoryview(self._frame)
                 frameview[: len(data)] = data
 
-            case FrameBufferSpecial.DUPE:
-                pass  # Do nothing
+            case FrameBufferSpecial():
+                if data is FrameBufferSpecial.HARDWARE:
+                    warn(
+                        "RETRO_HW_FRAME_BUFFER_VALID passed to software-only video refresh callback"
+                    )
 
-            case FrameBufferSpecial.HARDWARE:
-                warn("RETRO_HW_FRAME_BUFFER_VALID passed to software-only video refresh callback")
+                if self._frame_dims is not None:
+                    return  # Keep the last frame
+
+                # The buffer is blank, and the core may leave out the pitch
+                pitch = width * self._pixel_format.bytes_per_pixel
 
             case _:
                 raise TypeError(
@@ -90,6 +96,7 @@ class ArrayVideoDriver(VideoViewsMixin):
         geometry = self._system_av_info.geometry
         bufsize = geometry.max_width * geometry.max_height * self._pixel_format.bytes_per_pixel
         self._frame = array("B", bytes(bufsize))
+        self._frame_dims = None
 
     @property
     @override

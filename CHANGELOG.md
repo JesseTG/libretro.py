@@ -100,6 +100,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before the core loads its content.
 - Fixed `ArrayVideoDriver`'s screenshots when the core rotates the screen by 90 degrees.
   Their pixels were out of place, with 4 bytes too many.
+- Fixed `ArrayVideoDriver`'s screenshots being garbled
+  after the core repeats a frame without giving its pitch,
+  or passes a hardware-rendered one.
 
 ## [0.13.0] - 2026-12-17
 
