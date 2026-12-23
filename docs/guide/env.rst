@@ -42,9 +42,9 @@ and the driver interfaces that handle them.
     * - :attr:`~.EnvironmentCall.SET_DISK_CONTROL_INTERFACE`
       - Not supported
     * - :attr:`~.EnvironmentCall.SET_HW_RENDER`
-      - :meth:`.VideoDriver.set_context`
+      - :meth:`.HardwareRenderVideoDriver.set_context`
     * - :attr:`~.EnvironmentCall.SET_HW_RENDER_EXPERIMENTAL`
-      - :meth:`.VideoDriver.set_context`
+      - :meth:`.HardwareRenderVideoDriver.set_context`
     * - :attr:`~.EnvironmentCall.GET_VARIABLE`
       - :meth:`.OptionDriver.get_variable`
     * - :attr:`~.EnvironmentCall.SET_VARIABLES`
@@ -94,19 +94,19 @@ and the driver interfaces that handle them.
     * - :attr:`~.EnvironmentCall.GET_LANGUAGE`
       - :attr:`.UserDriver.language`
     * - :attr:`~.EnvironmentCall.GET_CURRENT_SOFTWARE_FRAMEBUFFER`
-      - :meth:`.VideoDriver.get_software_framebuffer`
+      - :meth:`.SoftwareMappedVideoDriver.get_software_framebuffer`
     * - :attr:`~.EnvironmentCall.GET_HW_RENDER_INTERFACE`
-      - :attr:`.VideoDriver.hw_render_interface`
+      - :attr:`.RenderInterfaceVideoDriver.hw_render_interface`
     * - :attr:`~.EnvironmentCall.SET_SUPPORT_ACHIEVEMENTS`
       - :attr:`.CompositeEnvironmentDriver.support_achievements`
     * - :attr:`~.EnvironmentCall.SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`
-      - Not supported
+      - :attr:`.ContextNegotiationVideoDriver.context_negotiation_interface`
     * - :attr:`~.EnvironmentCall.SET_SERIALIZATION_QUIRKS`
       - :attr:`.CompositeEnvironmentDriver.serialization_quirks`
     * - :attr:`~.EnvironmentCall.SET_SERIALIZATION_QUIRKS_2`
       - :attr:`.CompositeEnvironmentDriver.serialization_quirks`
     * - :attr:`~.EnvironmentCall.SET_HW_SHARED_CONTEXT`
-      - :attr:`.VideoDriver.shared_context`
+      - :attr:`.OpenGlVideoDriver.shared_context`
     * - :attr:`~.EnvironmentCall.GET_VFS_INTERFACE`
       - :class:`.FileSystemDriver`
     * - :attr:`~.EnvironmentCall.GET_LED_INTERFACE`
@@ -130,7 +130,7 @@ and the driver interfaces that handle them.
     * - :attr:`~.EnvironmentCall.SET_CORE_OPTIONS_DISPLAY`
       - :meth:`.OptionDriver.set_display`
     * - :attr:`~.EnvironmentCall.GET_PREFERRED_HW_RENDER`
-      - :attr:`.VideoDriver.preferred_context`
+      - :attr:`.HardwareRenderVideoDriver.preferred_context`
     * - :attr:`~.EnvironmentCall.GET_DISK_CONTROL_INTERFACE_VERSION`
       - Not supported
     * - :attr:`~.EnvironmentCall.SET_DISK_CONTROL_EXT_INTERFACE`
@@ -164,7 +164,7 @@ and the driver interfaces that handle them.
     * - :attr:`~.EnvironmentCall.GET_SAVESTATE_CONTEXT`
       - :attr:`.CompositeEnvironmentDriver.savestate_context`
     * - :attr:`~.EnvironmentCall.GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT`
-      - Not supported
+      - :meth:`.ContextNegotiationVideoDriver.context_negotiation_version`
     * - :attr:`~.EnvironmentCall.GET_JIT_CAPABLE`
       - :attr:`.CompositeEnvironmentDriver.jit_capable`
     * - :attr:`~.EnvironmentCall.GET_MICROPHONE_INTERFACE`

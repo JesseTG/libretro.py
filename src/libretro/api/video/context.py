@@ -234,7 +234,7 @@ class retro_hw_render_callback(Structure, NullPointerToNoneMixin):
         This callback exists for historical reasons and is only meaningful for OpenGL contexts.
 
     .. seealso::
-        :attr:`.VideoDriver.current_framebuffer`
+        :attr:`.OpenGlVideoDriver.current_framebuffer`
             The suggested property to implement this callback.
     """
 
@@ -243,7 +243,7 @@ class retro_hw_render_callback(Structure, NullPointerToNoneMixin):
     Looks up a rendering API function by name. Set by the frontend.
 
     .. seealso::
-        :meth:`.VideoDriver.get_proc_address`
+        :meth:`.OpenGlVideoDriver.get_proc_address`
             The suggested method to implement this callback.
     """
 

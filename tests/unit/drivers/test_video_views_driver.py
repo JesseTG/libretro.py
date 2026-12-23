@@ -43,7 +43,7 @@ from libretro.drivers import (
 )
 from libretro.error import UnsupportedEnvCall
 
-from .video_stand_ins import PlainVideoDriver
+from .video_stand_ins import PlainHardwareVideoDriver, PlainVideoDriver
 
 UINT_MAX = 2**32 - 1
 
@@ -563,10 +563,8 @@ def test_mixin_runs_the_driver_s_own_constructor_too() -> None:
     assert driver.rotation == Rotation.NONE  # Set by PlainVideoDriver.__init__
 
 
-class GlVideoDriver(VideoViewsMixin, PlainVideoDriver):
+class GlVideoDriver(VideoViewsMixin, PlainHardwareVideoDriver):
     """Claims OpenGL, so that :class:`.MultiVideoDriver` switches to it."""
-
-    CONTEXT = HardwareContext.OPENGL_CORE
 
 
 class PickyVideoDriver(VideoViewsMixin, PlainVideoDriver):

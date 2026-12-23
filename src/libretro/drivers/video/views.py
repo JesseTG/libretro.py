@@ -1,18 +1,20 @@
 """
-:class:`~typing.Protocol` and mixin for video drivers that answer the views environment calls.
+Mixin for video drivers that answer the views environment calls.
 
 .. seealso::
 
     :mod:`libretro.api.video.views`
         The matching :mod:`ctypes` types.
+
+    :class:`.VideoViewsDriver`
+        The protocol that the mixin implements.
 """
 
-from abc import abstractmethod
 from collections.abc import Sequence
 from copy import deepcopy
 from ctypes import c_float
 from math import inf
-from typing import Protocol, override, runtime_checkable
+from typing import override
 
 from libretro.api.video import (
     RETRO_VIDEO_SCREENS_MAX,
@@ -33,7 +35,7 @@ from libretro.api.video import (
 )
 from libretro.error import UnsupportedEnvCall
 
-from .driver import VideoDriver
+from .driver import VideoViewsDriver
 
 _UINT_MAX = 2**32 - 1
 
@@ -57,79 +59,9 @@ _ROOT_SHOWS = (VideoScreenShow.SHOWN, VideoScreenShow.HIDDEN)
 """What a screen that others are drawn over or stacked on may show as."""
 
 
-@runtime_checkable
-class VideoViewsDriver(VideoDriver, Protocol):
-    """
-    Protocol for video drivers that answer the views environment calls.
-
-    :class:`.CompositeEnvironmentDriver` answers
-    :attr:`.EnvironmentCall.GET_VIDEO_VIEWS_STATUS` with :attr:`view_status`,
-    and hands each :attr:`.EnvironmentCall.SET_VIDEO_VIEWS` map to :attr:`views`.
-    It refuses both calls for other video drivers.
-
-    .. seealso::
-
-        :mod:`libretro.api.video.views`
-            The matching :mod:`ctypes` types.
-
-        :class:`VideoViewsMixin`
-            An implementation that checks and stores what the core sends.
-    """
-
-    @property
-    @abstractmethod
-    def view_status(self) -> VideoViewsStatus | None:
-        """
-        What the driver tells a core that asks for :attr:`.EnvironmentCall.GET_VIDEO_VIEWS_STATUS`,
-        or :obj:`None` to refuse both views calls.
-
-        Set it before the core loads,
-        as a core may stop asking after the first refusal.
-
-        :raises TypeError: If set to anything other than
-            a :class:`.VideoViewsStatus` or :obj:`None`.
-        """
-        ...
-
-    @view_status.setter
-    @abstractmethod
-    def view_status(self, status: VideoViewsStatus | None) -> None:
-        """See :attr:`view_status`."""
-        ...
-
-    @property
-    @abstractmethod
-    def views(self) -> retro_video_views | None:
-        """
-        A copy of the last map that the driver accepted,
-        or :obj:`None` if there isn't one.
-
-        Setting a map copies it,
-        so the caller may change or free it afterwards.
-        A map with no views is valid and clears the views.
-
-        :raises TypeError: If set to anything other than
-            a :class:`.retro_video_views` or :obj:`None`.
-        :raises UnsupportedEnvCall: If set to a map that the driver refuses.
-            The previous map stays.
-
-        .. seealso::
-
-            :attr:`.EnvironmentCall.SET_VIDEO_VIEWS`
-                The environment call that sets this property.
-        """
-        ...
-
-    @views.setter
-    @abstractmethod
-    def views(self, views: retro_video_views | None) -> None:
-        """See :attr:`views`."""
-        ...
-
-
 class VideoViewsMixin(VideoViewsDriver):
     """
-    Implements :class:`VideoViewsDriver` by checking and storing what the core sends.
+    Implements :class:`.VideoViewsDriver` by checking and storing what the core sends.
 
     It refuses a map that breaks the rules of :attr:`.EnvironmentCall.SET_VIDEO_VIEWS`,
     as RetroArch does.
@@ -396,7 +328,4 @@ def _check_screen_views(
             raise UnsupportedEnvCall(f"Screen {n} needs one view, or one view per eye")
 
 
-__all__ = [
-    "VideoViewsDriver",
-    "VideoViewsMixin",
-]
+__all__ = ["VideoViewsMixin"]

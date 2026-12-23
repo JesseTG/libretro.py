@@ -50,17 +50,16 @@ from moderngl import (
 from libretro.api.av import retro_game_geometry, retro_system_av_info
 from libretro.api.video import (
     HardwareContext,
-    MemoryAccess,
     PixelFormat,
     Rotation,
-    retro_framebuffer,
     retro_hw_render_callback,
-    retro_hw_render_context_negotiation_interface,
-    retro_hw_render_interface,
+    retro_hw_shared_context,
 )
+from libretro.error import UnsupportedEnvCall
 
 from ..driver import (
     FrameBufferSpecial,
+    OpenGlVideoDriver,
     Screenshot,
     UnsupportedContextError,
 )
@@ -229,13 +228,16 @@ def _warn_unhandled_gl_errors():
         warnings.warn(f"Core did not handle the following OpenGL errors: {error_string}")
 
 
-class ModernGlVideoDriver(VideoViewsMixin):
+class ModernGlVideoDriver(VideoViewsMixin, OpenGlVideoDriver):
     """
     A video driver that exposes an OpenGL context to the :term:`core`
     via :mod:`moderngl` and PyOpenGL.
 
     It accepts views but shows the packed frame.
+    It can't create shared contexts for the core's own threads yet.
     """
+
+    # TODO: Implement SoftwareMappedVideoDriver by mapping the OpenGL texture
 
     def __init__(
         self,
@@ -952,23 +954,22 @@ class ModernGlVideoDriver(VideoViewsMixin):
     def shared_context(self, value: bool) -> None:
         self._shared = bool(value)
 
+    @override
+    def create_shared_context(self) -> retro_hw_shared_context | None:
+        raise UnsupportedEnvCall("ModernGlVideoDriver can't create shared contexts yet")
+
+    @override
+    def make_shared_context_current(self, context: retro_hw_shared_context, current: bool) -> bool:
+        raise UnsupportedEnvCall("ModernGlVideoDriver can't create shared contexts yet")
+
+    @override
+    def destroy_shared_context(self, context: retro_hw_shared_context) -> None:
+        raise UnsupportedEnvCall("ModernGlVideoDriver can't create shared contexts yet")
+
     @property
     @override
     def can_dupe(self) -> bool:
         return True
-
-    @override
-    def get_software_framebuffer(
-        self, width: int, height: int, flags: MemoryAccess
-    ) -> retro_framebuffer | None:
-        # TODO: Map the OpenGL texture to a software framebuffer
-        pass
-
-    @property
-    @override
-    def hw_render_interface(self) -> retro_hw_render_interface | None:
-        # libretro doesn't define one of these for OpenGL, so no need
-        return None
 
     def __set_flip(self, flip: bool) -> None:
         """
@@ -1021,21 +1022,6 @@ class ModernGlVideoDriver(VideoViewsMixin):
                 _warn_unhandled_gl_errors()
 
             self._context_destroyed = True
-
-    @property
-    @override
-    def context_negotiation_interface(
-        self,
-    ) -> retro_hw_render_context_negotiation_interface | None:
-        return None
-
-    @context_negotiation_interface.setter
-    @override
-    def context_negotiation_interface(
-        self, interface: retro_hw_render_context_negotiation_interface | None
-    ) -> None:
-        # libretro doesn't define a negotiation interface for OpenGL, so no need
-        raise NotImplementedError("Context negotiation is not supported by the OpenGL driver")
 
     def __get_framebuffer_size(self) -> tuple[int, int]:
         assert self._context is not None

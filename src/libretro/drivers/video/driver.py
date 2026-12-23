@@ -1,4 +1,11 @@
-"""Types and classes for defining how a core renders graphics."""
+"""
+:class:`~typing.Protocol` definitions for video drivers, and the types they share.
+
+.. seealso::
+
+    :mod:`libretro.api.video`
+        The matching :mod:`ctypes` types and callback definitions.
+"""
 
 from __future__ import annotations
 
@@ -8,7 +15,7 @@ from dataclasses import dataclass
 from enum import Enum
 from typing import Protocol, runtime_checkable
 
-from libretro.api.av import retro_game_geometry, retro_system_av_info
+from libretro.api.av import retro_game_geometry
 from libretro.api.proc import retro_proc_address_t
 from libretro.api.video import (
     ContextNegotiationInterfaceType,
@@ -16,11 +23,16 @@ from libretro.api.video import (
     MemoryAccess,
     PixelFormat,
     Rotation,
+    VideoViewsStatus,
     retro_framebuffer,
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface,
     retro_hw_render_interface,
+    retro_hw_shared_context,
+    retro_video_views,
 )
+
+from ..types import AvDriver
 
 
 class FrameBufferSpecial(Enum):
@@ -53,13 +65,20 @@ class UnsupportedContextError(RuntimeError):
 
 
 @runtime_checkable
-class VideoDriver(Protocol):
+class VideoDriver(AvDriver, Protocol):
     """
-    Describes functionality for rendering video output,
-    including essential libretro callbacks
-    and environment calls.
+    Protocol for drivers that show a core's frames.
 
-    Some of these may not be implemented by all drivers.
+    This is what every video driver does.
+    The protocols that extend this one cover what only some drivers can do,
+    such as :class:`HardwareRenderVideoDriver`.
+    A driver implements each protocol whose calls it can answer,
+    and :class:`.CompositeEnvironmentDriver` refuses the others for it.
+
+    .. seealso::
+
+        :mod:`libretro.api.video`
+            The matching :mod:`ctypes` types and callback definitions.
     """
 
     @abstractmethod
@@ -136,161 +155,6 @@ class VideoDriver(Protocol):
         """
         ...
 
-    @abstractmethod
-    def destroy_hw_context(self) -> None:
-        """
-        Call the core's registered :attr:`.retro_hw_render_callback.context_destroy`
-        (if a hardware context is active)
-        without releasing this driver's own graphics resources.
-
-        RetroArch does the same immediately before ``retro_unload_game``:
-        the core releases its GPU resources while it is still loaded,
-        but the frontend's device outlives it,
-        since cores may still have background threads
-        finishing GPU work until ``retro_unload_game`` stops them.
-
-        Calling :meth:`~.VideoDriver.reinit` afterwards
-        will not invoke ``context_destroy`` a second time.
-        No-op for drivers (or contexts) without hardware rendering.
-        """
-        ...
-
-    @property
-    @abstractmethod
-    def supported_contexts(self) -> Set[HardwareContext]:
-        """
-        The set of all graphics APIs supported by this driver.
-        All video drivers must support at least :attr:`.HardwareContext.NONE`,
-        which indicates software rendering capabilities.
-
-        .. tip::
-
-            Most drivers won't support more than one kind of graphics context
-            (not counting :attr:`~.HardwareContext.NONE`),
-            but this isn't a hard requirement.
-        """
-        ...
-
-    @property
-    @abstractmethod
-    def active_context(self) -> HardwareContext:
-        """
-        The hardware context that is currently exposed to the core.
-        Must be an element of :attr:`~.VideoDriver.supported_contexts`.
-
-        Will be :attr:`.HardwareContext.NONE` until the core
-        successfully requests a graphics context using :attr:`.EnvironmentCall.SET_HW_RENDER`,
-        at which point it will be set to the requested context type.
-
-        .. attention::
-
-            This property *does not* necessarily indicate which graphics API is loaded and active;
-            it specifically means the context type that the core **requested**.
-
-            For example, a core that uses software rendering
-            wouldn't request a hardware context,
-            therefore this property would return :attr:`.HardwareContext.NONE`
-            regardless of the actual graphics API in use.
-
-            After all, most of RetroArch's video drivers rely on hardware graphics APIs,
-            even if the core doesn't request them.
-            If the core is only software-rendered, then what difference does it make?
-        """
-        ...
-
-    @property
-    @abstractmethod
-    def preferred_context(self) -> HardwareContext | None:
-        """
-        The preferred hardware context for this driver.
-        Cores that support multiple graphics APIs
-        can use this to choose one without the player needing to specify it.
-
-        Can be a member of :attr:`~.VideoDriver.supported_contexts`
-        (including :attr:`~.HardwareContext.NONE`)
-        to indicate preference for that context,
-        or :obj:`None` to disable :attr:`.EnvironmentCall.GET_PREFERRED_HW_RENDER`.
-
-        Setting or deleting this property will not affect the active context.
-
-        :raise ValueError: If attempting to set a preferred context
-            that this driver doesn't support (i.e. that's not in :attr:`~.VideoDriver.supported_contexts`).
-        :raise TypeError: If attempting to set a value that isn't a :class:`.HardwareContext`.
-
-        .. note::
-
-            Corresponds to ``RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER``.
-        """
-        ...
-
-    @abstractmethod
-    def set_context(self, callback: retro_hw_render_callback) -> None:
-        """
-        Request the use of a particular graphics context,
-        including :attr:`.HardwareContext.NONE` to revert to software rendering.
-        The driver won't be reinitialized until the next call to :meth:`.reinit`.
-
-        :param callback: A :class:`.retro_hw_render_callback` with the context parameters
-            requested by the core,
-            plus callbacks to run at certain points in the context's lifecycle.
-
-        :raises TypeError: If ``callback`` is not a :class:`.retro_hw_render_callback`.
-        :raises UnsupportedContextError: If the driver cannot set the requested context
-            with the requested parameters.
-
-        .. note::
-
-            Corresponds to ``RETRO_ENVIRONMENT_SET_HW_RENDER``.
-
-        .. note::
-
-            There's no need to set the callbacks;
-            this is done by the :class:`.EnvironmentDriver`.
-
-        """
-        ...
-
-    @property
-    @abstractmethod
-    def current_framebuffer(self) -> int | None:
-        """
-        The current framebuffer for the active graphics context.
-        The core should use this framebuffer when rendering to the screen.
-        Software-rendered graphics will be drawn to this framebuffer.
-
-        :return: An integer identifier for the current framebuffer,
-            or :obj:`None` if the driver doesn't support or need this feature.
-
-        .. note::
-
-            Corresponds to :attr:`.retro_hw_render_callback.get_current_framebuffer`.
-
-            This property is generally only used by OpenGL and OpenGL ES,
-            but it's part of the general :class:`.retro_hw_render_callback` structure
-            for historical reasons.
-        """
-        ...
-
-    @abstractmethod
-    def get_proc_address(self, sym: bytes) -> retro_proc_address_t | None:
-        """
-        Return the address of the graphics API function with the given name.
-
-        :param sym: The name of the function to look up.
-        :return: The address of the function if found, :obj:`None` otherwise.
-            Will also return :obj:`None` if the driver doesn't support or need this feature.
-        :raises TypeError: If ``sym`` is not a :class:`bytes`.
-
-        .. note::
-
-            Corresponds to :attr:`.retro_hw_render_callback.get_proc_address`.
-
-            This property is generally only used by OpenGL and OpenGL ES,
-            but it's part of the general :class:`.retro_hw_render_callback` structure
-            for historical reasons.
-        """
-        ...
-
     @property
     @abstractmethod
     def rotation(self) -> Rotation:
@@ -301,8 +165,7 @@ class VideoDriver(Protocol):
         If the video driver doesn't support rotation,
         then this property will always return :attr:`.Rotation.NONE`.
 
-        :raise NotImplementedError: If setting or deleting this property
-          on a :class:`.VideoDriver` that doesn't support doing so.
+        :raises UnsupportedEnvCall: If set on a driver that doesn't support rotation.
 
         .. note::
 
@@ -325,9 +188,6 @@ class VideoDriver(Protocol):
 
         If :obj:`None`, then ``RETRO_ENVIRONMENT_GET_CAN_DUPE`` is unavailable to cores.
 
-        :raise NotImplementedError: If setting or deleting this property
-          on a :class:`.VideoDriver` that doesn't support doing so.
-
         .. note::
 
             Corresponds to ``RETRO_ENVIRONMENT_GET_CAN_DUPE``.
@@ -338,13 +198,12 @@ class VideoDriver(Protocol):
     @abstractmethod
     def pixel_format(self) -> PixelFormat:
         """
-        The pixel format that this driver uses for its frame buffer.
-        If a driver doesn't support setting the pixel format,
-        then this property will always return :attr:`.PixelFormat.RGB1555`.
+        The pixel format of the frames that the core sends.
 
-        :raise TypeError: If trying to set a value that isn't a :class:`.PixelFormat`.
-        :raise NotImplementedError: If setting this property
-            on a driver that doesn't support :attr:`.EnvironmentCall.SET_PIXEL_FORMAT`.
+        It's :attr:`.PixelFormat.RGB1555` until the core asks for another.
+
+        :raises TypeError: If trying to set a value that isn't a :class:`.PixelFormat`.
+        :raises UnsupportedEnvCall: If set to a format that this driver doesn't support.
 
         .. note::
 
@@ -355,31 +214,6 @@ class VideoDriver(Protocol):
     @pixel_format.setter
     @abstractmethod
     def pixel_format(self, format: PixelFormat) -> None: ...
-
-    @property
-    @abstractmethod
-    def system_av_info(self) -> retro_system_av_info | None:
-        """
-        The system AV info for the current session.
-        May be :obj:`None` if not yet set.
-
-        Initialized from :meth:`.Core.get_system_av_info` some time after this driver is created.
-        After being set, this video driver is immediately reinitialized if necessary.
-
-        :raise TypeError: If trying to set a value that isn't a :class:`.retro_system_av_info`.
-
-        .. note::
-
-            Corresponds to ``RETRO_ENVIRONMENT_SET_SYSTEM_AV_INFO``.
-
-            The getter will return a copy of the driver's :class:`.retro_system_av_info` object
-            to avoid accidental modification of the original.
-        """
-        ...
-
-    @system_av_info.setter
-    @abstractmethod
-    def system_av_info(self, av_info: retro_system_av_info) -> None: ...
 
     @property
     @abstractmethod
@@ -412,119 +246,6 @@ class VideoDriver(Protocol):
     def geometry(self, geometry: retro_game_geometry) -> None: ...
 
     @abstractmethod
-    def get_software_framebuffer(
-        self, width: int, height: int, flags: MemoryAccess
-    ) -> retro_framebuffer | None:
-        """
-        Return a framebuffer of the given size,
-        usually (but not necessarily) mapped directly into GPU memory.
-        Can be used to accelerate software rendering,
-        as data doesn't need to be copied between the core and the GPU.
-
-        :param width: The width of the framebuffer, in pixels.
-        :param height: The height of the framebuffer, in pixels.
-        :param flags: Flags that describe how the core will access the framebuffer.
-
-        :return: A :class:`.retro_framebuffer` object with the requested properties,
-            or :obj:`None` if not supported by this :class:`.VideoDriver`.
-
-        :raises ValueError: If the framebuffer's width or height is less than 1.
-        :raises TypeError: If any parameter's type is not consistent with this method's signature.
-
-        .. note::
-
-            Corresponds to ``RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER``.
-        """
-        ...
-
-    @property
-    @abstractmethod
-    def hw_render_interface(self) -> retro_hw_render_interface | None:
-        """
-        Returns a :class:`.retro_hw_render_interface` subclass that can be used
-        for rendering operations specific to this :class:`.VideoDriver`.
-
-        Will be :obj:`None` if not supported or needed by this driver.
-
-        .. note::
-
-            Corresponds to ``RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE``.
-        """
-        ...
-
-    @property
-    @abstractmethod
-    def context_negotiation_interface(
-        self,
-    ) -> retro_hw_render_context_negotiation_interface | None:
-        """
-        The context negotiation interface most recently registered by the core,
-        or :obj:`None` if the core hasn't registered one
-        (or if this driver doesn't support negotiation).
-
-        Drivers that support negotiation should keep the registered interface
-        and honor it the next time the context is (re)initialized.
-
-        :raise NotImplementedError: If setting this property
-            on a :class:`.VideoDriver` that doesn't support context negotiation.
-        :raise TypeError: If setting a value that isn't a
-            :class:`.retro_hw_render_context_negotiation_interface` or :obj:`None`.
-
-        .. note::
-
-            Corresponds to ``RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE``.
-        """
-        ...
-
-    @context_negotiation_interface.setter
-    @abstractmethod
-    def context_negotiation_interface(
-        self, interface: retro_hw_render_context_negotiation_interface | None
-    ) -> None: ...
-
-    def context_negotiation_version(
-        self,
-        interface_type: ContextNegotiationInterfaceType,  # noqa: ARG002
-    ) -> int | None:
-        """
-        Return the version of the given context negotiation interface type
-        that this driver exposes to cores,
-        or :obj:`None` if the driver doesn't support that interface type.
-
-        Not abstract; drivers without context negotiation support
-        inherit this default implementation, which always returns :obj:`None`.
-
-        :param interface_type: The negotiation interface type the core asked about.
-
-        .. note::
-
-            Corresponds to
-            ``RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT``.
-        """
-        return None
-
-    @property
-    @abstractmethod
-    def shared_context(self) -> bool:
-        """
-        Whether to create a shared hardware context.
-        Takes effect the next time the driver is reinitialized.
-
-        .. note::
-
-            Corresponds to ``RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT``.
-
-            This property is generally only used by OpenGL and OpenGL ES,
-            but it has its own environment call
-            for historical reasons.
-        """
-        ...
-
-    @shared_context.setter
-    @abstractmethod
-    def shared_context(self, value: bool) -> None: ...
-
-    @abstractmethod
     def screenshot(self, prerotate: bool = True) -> Screenshot | None:
         """
         Capture the part of the most recently-rendered frame
@@ -541,8 +262,445 @@ class VideoDriver(Protocol):
         ...
 
 
+@runtime_checkable
+class SoftwareMappedVideoDriver(VideoDriver, Protocol):
+    """
+    Protocol for video drivers that lend the core a buffer to render into.
+
+    .. seealso::
+
+        :mod:`libretro.api.video.frame`
+            The matching :mod:`ctypes` types.
+    """
+
+    @abstractmethod
+    def get_software_framebuffer(
+        self, width: int, height: int, flags: MemoryAccess
+    ) -> retro_framebuffer | None:
+        """
+        Return a framebuffer of the given size,
+        usually (but not necessarily) mapped directly into GPU memory.
+        Can be used to accelerate software rendering,
+        as data doesn't need to be copied between the core and the GPU.
+
+        :param width: The width of the framebuffer, in pixels.
+        :param height: The height of the framebuffer, in pixels.
+        :param flags: Flags that describe how the core will access the framebuffer.
+
+        :return: A :class:`.retro_framebuffer` object with the requested properties,
+            or :obj:`None` if the driver can't lend one now.
+
+        :raises ValueError: If the framebuffer's width or height is less than 1.
+        :raises TypeError: If any parameter's type is not consistent with this method's signature.
+
+        .. note::
+
+            Corresponds to ``RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER``.
+        """
+        ...
+
+
+@runtime_checkable
+class RenderInterfaceVideoDriver[T: retro_hw_render_interface](VideoDriver, Protocol):
+    """
+    Protocol for video drivers whose graphics API has a render interface.
+
+    The type parameter is the :class:`.retro_hw_render_interface` subclass that the driver provides.
+
+    .. seealso::
+
+        :mod:`libretro.api.video.render`
+            The matching :mod:`ctypes` types.
+    """
+
+    @property
+    @abstractmethod
+    def hw_render_interface(self) -> T | None:
+        """
+        What the core needs to render with this driver's graphics API,
+        or :obj:`None` if there's no hardware context now.
+
+        .. note::
+
+            Corresponds to ``RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE``.
+        """
+        ...
+
+
+@runtime_checkable
+class HardwareRenderVideoDriver(VideoDriver, Protocol):
+    """
+    Protocol for video drivers that let the core render with a graphics API.
+
+    .. seealso::
+
+        :mod:`libretro.api.video.context`
+            The matching :mod:`ctypes` types and callback definitions.
+    """
+
+    @property
+    @abstractmethod
+    def supported_contexts(self) -> Set[HardwareContext]:
+        """
+        The set of all graphics APIs supported by this driver.
+        Must include :attr:`.HardwareContext.NONE`,
+        which indicates software rendering capabilities.
+
+        .. tip::
+
+            Most drivers won't support more than one kind of graphics context
+            (not counting :attr:`~.HardwareContext.NONE`),
+            but this isn't a hard requirement.
+        """
+        ...
+
+    @property
+    @abstractmethod
+    def active_context(self) -> HardwareContext:
+        """
+        The hardware context that is currently exposed to the core.
+        Must be an element of :attr:`~.HardwareRenderVideoDriver.supported_contexts`.
+
+        Will be :attr:`.HardwareContext.NONE` until the core
+        successfully requests a graphics context using :attr:`.EnvironmentCall.SET_HW_RENDER`,
+        at which point it will be set to the requested context type.
+
+        .. attention::
+
+            This property *does not* necessarily indicate which graphics API is loaded and active;
+            it specifically means the context type that the core **requested**.
+
+            For example, a core that uses software rendering
+            wouldn't request a hardware context,
+            therefore this property would return :attr:`.HardwareContext.NONE`
+            regardless of the actual graphics API in use.
+
+            After all, most of RetroArch's video drivers rely on hardware graphics APIs,
+            even if the core doesn't request them.
+            If the core is only software-rendered, then what difference does it make?
+        """
+        ...
+
+    @property
+    @abstractmethod
+    def preferred_context(self) -> HardwareContext | None:
+        """
+        The preferred hardware context for this driver.
+        Cores that support multiple graphics APIs
+        can use this to choose one without the player needing to specify it.
+
+        Can be a member of :attr:`~.HardwareRenderVideoDriver.supported_contexts`
+        (including :attr:`~.HardwareContext.NONE`)
+        to indicate preference for that context,
+        or :obj:`None` to disable :attr:`.EnvironmentCall.GET_PREFERRED_HW_RENDER`.
+
+        .. note::
+
+            Corresponds to ``RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER``.
+        """
+        ...
+
+    @abstractmethod
+    def set_context(self, callback: retro_hw_render_callback) -> None:
+        """
+        Request the use of a particular graphics context,
+        including :attr:`.HardwareContext.NONE` to revert to software rendering.
+        The driver won't be reinitialized until the next call to :meth:`~.VideoDriver.reinit`.
+
+        :param callback: A :class:`.retro_hw_render_callback` with the context parameters
+            requested by the core,
+            plus callbacks to run at certain points in the context's lifecycle.
+
+        :raises TypeError: If ``callback`` is not a :class:`.retro_hw_render_callback`.
+        :raises UnsupportedContextError: If the driver cannot set the requested context
+            with the requested parameters.
+
+        .. note::
+
+            Corresponds to ``RETRO_ENVIRONMENT_SET_HW_RENDER``.
+
+        .. note::
+
+            There's no need to set the callbacks;
+            this is done by the :class:`.EnvironmentDriver`.
+
+        """
+        ...
+
+    @abstractmethod
+    def destroy_hw_context(self) -> None:
+        """
+        Call the core's registered :attr:`.retro_hw_render_callback.context_destroy`
+        (if a hardware context is active)
+        without releasing this driver's own graphics resources.
+
+        RetroArch does the same immediately before ``retro_unload_game``:
+        the core releases its GPU resources while it is still loaded,
+        but the frontend's device outlives it,
+        since cores may still have background threads
+        finishing GPU work until ``retro_unload_game`` stops them.
+
+        Calling :meth:`~.VideoDriver.reinit` afterwards
+        will not invoke ``context_destroy`` a second time.
+        No-op without a hardware context.
+        """
+        ...
+
+
+@runtime_checkable
+class OpenGlVideoDriver(HardwareRenderVideoDriver, Protocol):
+    """
+    Protocol for video drivers that let the core render with OpenGL or OpenGL ES.
+
+    .. seealso::
+
+        :mod:`libretro.api.video.context`
+            The matching :mod:`ctypes` types and callback definitions.
+    """
+
+    @property
+    @abstractmethod
+    def current_framebuffer(self) -> int | None:
+        """
+        The framebuffer that the core should render to.
+
+        :obj:`None` or 0 if there's no hardware context now.
+
+        .. note::
+
+            Corresponds to :attr:`.retro_hw_render_callback.get_current_framebuffer`.
+
+            :class:`.CompositeEnvironmentDriver` gives the core this callback with any driver,
+            as RetroArch does,
+            but it returns 0 without this protocol.
+        """
+        ...
+
+    @abstractmethod
+    def get_proc_address(self, sym: bytes) -> retro_proc_address_t | None:
+        """
+        Return the address of the OpenGL function with the given name.
+
+        :param sym: The name of the function to look up.
+        :return: The address of the function if found, :obj:`None` otherwise.
+        :raises TypeError: If ``sym`` is not a :class:`bytes`.
+
+        .. note::
+
+            Corresponds to :attr:`.retro_hw_render_callback.get_proc_address`.
+
+            :class:`.CompositeEnvironmentDriver` gives the core this callback with any driver,
+            as RetroArch does,
+            but it returns ``NULL`` without this protocol.
+        """
+        ...
+
+    @property
+    @abstractmethod
+    def shared_context(self) -> bool:
+        """
+        Whether to create a shared hardware context.
+        Takes effect the next time the driver is reinitialized.
+
+        .. note::
+
+            Corresponds to ``RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT``.
+        """
+        ...
+
+    @shared_context.setter
+    @abstractmethod
+    def shared_context(self, value: bool) -> None: ...
+
+    @abstractmethod
+    def create_shared_context(self) -> retro_hw_shared_context | None:
+        """
+        Create an OpenGL context in the share group of the core's context.
+
+        :return: The new context, which is current on no thread,
+            or :obj:`None` if one couldn't be created.
+        :raises UnsupportedEnvCall: If this driver doesn't support it.
+
+        .. note::
+
+            Corresponds to :attr:`.retro_hw_shared_context_interface.create`.
+            :class:`.CompositeEnvironmentDriver` doesn't offer that interface to cores yet.
+        """
+        ...
+
+    @abstractmethod
+    def make_shared_context_current(self, context: retro_hw_shared_context, current: bool) -> bool:
+        """
+        Make a context current on the calling thread, or make none of these current.
+
+        :param context: A context from :meth:`create_shared_context`.
+        :param current: :obj:`True` to make ``context`` current,
+            :obj:`False` to leave none of these contexts current.
+        :return: :obj:`True` if it worked.
+        :raises UnsupportedEnvCall: If this driver doesn't support it.
+
+        .. note::
+
+            Corresponds to :attr:`.retro_hw_shared_context_interface.make_current`.
+        """
+        ...
+
+    @abstractmethod
+    def destroy_shared_context(self, context: retro_hw_shared_context) -> None:
+        """
+        Destroy a context.
+
+        :param context: A context from :meth:`create_shared_context`
+            that is current on no thread.
+        :raises UnsupportedEnvCall: If this driver doesn't support it.
+
+        .. note::
+
+            Corresponds to :attr:`.retro_hw_shared_context_interface.destroy`.
+        """
+        ...
+
+
+@runtime_checkable
+class ContextNegotiationVideoDriver[T: retro_hw_render_context_negotiation_interface](
+    HardwareRenderVideoDriver, Protocol
+):
+    """
+    Protocol for video drivers that let the core take part in creating its hardware context.
+
+    The type parameter is
+    the :class:`.retro_hw_render_context_negotiation_interface` subclass that the driver accepts.
+
+    .. seealso::
+
+        :mod:`libretro.api.video.negotiate`
+            The matching :mod:`ctypes` types.
+    """
+
+    @property
+    @abstractmethod
+    def context_negotiation_interface(self) -> T | None:
+        """
+        The context negotiation interface most recently registered by the core,
+        or :obj:`None` if the core hasn't registered one.
+
+        Drivers copy the interface when it's set,
+        and use it the next time they create the context.
+
+        :raises TypeError: If set to anything other than
+            this driver's type of interface or :obj:`None`.
+        :raises UnsupportedEnvCall: If set to an interface for another graphics API.
+
+        .. note::
+
+            Corresponds to ``RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE``.
+        """
+        ...
+
+    @context_negotiation_interface.setter
+    @abstractmethod
+    def context_negotiation_interface(self, interface: T | None) -> None: ...
+
+    @abstractmethod
+    def context_negotiation_version(
+        self, interface_type: ContextNegotiationInterfaceType | int
+    ) -> int | None:
+        """
+        Return the newest version of a negotiation interface that this driver supports.
+
+        :param interface_type: The type that the core asked about.
+            Not a :class:`.ContextNegotiationInterfaceType`
+            if the core knows of one that libretro.py doesn't.
+        :return: The version,
+            0 if the driver doesn't support this type of interface,
+            or :obj:`None` to refuse the environment call.
+
+        .. note::
+
+            Corresponds to
+            ``RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT``.
+        """
+        ...
+
+
+@runtime_checkable
+class VideoViewsDriver(VideoDriver, Protocol):
+    """
+    Protocol for video drivers that answer the views environment calls.
+
+    :class:`.CompositeEnvironmentDriver` answers
+    :attr:`.EnvironmentCall.GET_VIDEO_VIEWS_STATUS` with :attr:`view_status`,
+    and hands each :attr:`.EnvironmentCall.SET_VIDEO_VIEWS` map to :attr:`views`.
+    It refuses both calls for other video drivers.
+
+    .. seealso::
+
+        :mod:`libretro.api.video.views`
+            The matching :mod:`ctypes` types.
+
+        :class:`.VideoViewsMixin`
+            An implementation that checks and stores what the core sends.
+    """
+
+    @property
+    @abstractmethod
+    def view_status(self) -> VideoViewsStatus | None:
+        """
+        What the driver tells a core that asks for :attr:`.EnvironmentCall.GET_VIDEO_VIEWS_STATUS`,
+        or :obj:`None` to refuse both views calls.
+
+        Set it before the core loads,
+        as a core may stop asking after the first refusal.
+
+        :raises TypeError: If set to anything other than
+            a :class:`.VideoViewsStatus` or :obj:`None`.
+        """
+        ...
+
+    @view_status.setter
+    @abstractmethod
+    def view_status(self, status: VideoViewsStatus | None) -> None:
+        """See :attr:`view_status`."""
+        ...
+
+    @property
+    @abstractmethod
+    def views(self) -> retro_video_views | None:
+        """
+        A copy of the last map that the driver accepted,
+        or :obj:`None` if there isn't one.
+
+        Setting a map copies it,
+        so the caller may change or free it afterwards.
+        A map with no views is valid and clears the views.
+
+        :raises TypeError: If set to anything other than
+            a :class:`.retro_video_views` or :obj:`None`.
+        :raises UnsupportedEnvCall: If set to a map that the driver refuses.
+            The previous map stays.
+
+        .. seealso::
+
+            :attr:`.EnvironmentCall.SET_VIDEO_VIEWS`
+                The environment call that sets this property.
+        """
+        ...
+
+    @views.setter
+    @abstractmethod
+    def views(self, views: retro_video_views | None) -> None:
+        """See :attr:`views`."""
+        ...
+
+
 __all__ = [
     "VideoDriver",
+    "SoftwareMappedVideoDriver",
+    "RenderInterfaceVideoDriver",
+    "HardwareRenderVideoDriver",
+    "OpenGlVideoDriver",
+    "ContextNegotiationVideoDriver",
+    "VideoViewsDriver",
     "FrameBufferSpecial",
     "Screenshot",
     "UnsupportedContextError",

@@ -14,11 +14,10 @@ from typing import override
 from warnings import warn
 
 from libretro.api.av import retro_game_geometry, retro_system_av_info
-from libretro.api.video import MemoryAccess, PixelFormat, Rotation, retro_framebuffer
+from libretro.api.video import PixelFormat, Rotation
 
 from ..driver import FrameBufferSpecial, Screenshot
 from ..views import VideoViewsMixin
-from .base import SoftwareVideoDriver
 
 
 @dataclass(frozen=True)
@@ -32,7 +31,7 @@ class FramebufferDimensions:
         return self.height * self.pitch
 
 
-class ArrayVideoDriver(VideoViewsMixin, SoftwareVideoDriver):
+class ArrayVideoDriver(VideoViewsMixin):
     """
     Video driver that stores frames in an :class:`~array.array`.
 
@@ -40,6 +39,9 @@ class ArrayVideoDriver(VideoViewsMixin, SoftwareVideoDriver):
     but supports taking screenshots of the framebuffer.
     It accepts views but shows the packed frame.
     """
+
+    # TODO: Implement SoftwareMappedVideoDriver by returning a pointer to the internal frame buffer,
+    # and reinitializing it if the size has changed
 
     def __init__(self):
         """Initialize the video driver."""
@@ -104,6 +106,11 @@ class ArrayVideoDriver(VideoViewsMixin, SoftwareVideoDriver):
             raise ValueError(f"Invalid rotation: {rotation}")
 
         self._rotation = rotation
+
+    @property
+    @override
+    def can_dupe(self) -> bool:
+        return True
 
     @property
     @override
@@ -221,12 +228,6 @@ class ArrayVideoDriver(VideoViewsMixin, SoftwareVideoDriver):
             self._rotation,
             self._pixel_format,
         )
-
-    @override
-    def get_software_framebuffer(
-        self, width: int, height: int, flags: MemoryAccess
-    ) -> retro_framebuffer | None:
-        pass  # TODO: Implement by returning a pointer to the internal frame buffer, and reinitializing it if the size has changed
 
     @property
     @override

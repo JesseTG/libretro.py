@@ -24,18 +24,31 @@ from libretro.api.video import (
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface,
     retro_hw_render_interface,
+    retro_hw_shared_context,
     retro_video_views,
 )
 from libretro.error import UnsupportedEnvCall
 
-from .driver import FrameBufferSpecial, Screenshot, UnsupportedContextError, VideoDriver
+from ._utils import has_render_interface
+from .driver import (
+    ContextNegotiationVideoDriver,
+    FrameBufferSpecial,
+    HardwareRenderVideoDriver,
+    OpenGlVideoDriver,
+    RenderInterfaceVideoDriver,
+    Screenshot,
+    SoftwareMappedVideoDriver,
+    UnsupportedContextError,
+    VideoDriver,
+    VideoViewsDriver,
+)
 from .software import ArrayVideoDriver
-from .views import VideoViewsDriver, VideoViewsMixin
+from .views import VideoViewsMixin
 
 DriverMap = Mapping[HardwareContext, Callable[[], VideoDriver]]
 
 # The hardware context that serves each negotiation interface type
-_NEGOTIATION_CONTEXTS: dict[ContextNegotiationInterfaceType, HardwareContext] = {
+_NEGOTIATION_CONTEXTS: dict[int, HardwareContext] = {
     ContextNegotiationInterfaceType.VULKAN: HardwareContext.VULKAN,
 }
 
@@ -87,7 +100,13 @@ They are as follows:
 
 
 @final
-class MultiVideoDriver(VideoViewsMixin):
+class MultiVideoDriver(
+    VideoViewsMixin,
+    SoftwareMappedVideoDriver,
+    RenderInterfaceVideoDriver[retro_hw_render_interface],
+    OpenGlVideoDriver,
+    ContextNegotiationVideoDriver[retro_hw_render_context_negotiation_interface],
+):
     """
     A video driver that delegates to one of several possible :class:`.VideoDriver` s,
     depending on what the core or frontend requests.
@@ -182,7 +201,7 @@ class MultiVideoDriver(VideoViewsMixin):
 
         If initializing a new :class:`.VideoDriver` then
         its :attr:`~.VideoDriver.pixel_format`, :attr:`~.VideoDriver.system_av_info`,
-        :attr:`~.VideoDriver.rotation`, and :attr:`~.VideoDriver.shared_context`
+        :attr:`~.VideoDriver.rotation`, and :attr:`~.OpenGlVideoDriver.shared_context`
         are set to the values used by the existing driver (if any) where supported.
         If it's a :class:`.VideoViewsDriver`,
         its :attr:`~.VideoViewsDriver.view_status` and :attr:`~.VideoViewsDriver.views`
@@ -191,11 +210,11 @@ class MultiVideoDriver(VideoViewsMixin):
 
         .. note::
 
-            Does not use :attr:`~.VideoDriver.preferred_context`.
+            Does not use :attr:`~.HardwareRenderVideoDriver.preferred_context`.
         """
-        if self._current is not None and self._current.active_context == self._next_hw_context:
+        if self._current is not None and self.active_context == self._next_hw_context:
             # If we're not switching to a whole new video driver...
-            if self._callback is not None:
+            if isinstance(self._current, HardwareRenderVideoDriver):
                 # ...then hand it the core's latest request before it acts on it.
                 # A core that asks for the same graphics API twice can still have changed
                 # the version it wants or the callbacks it wants called,
@@ -210,32 +229,20 @@ class MultiVideoDriver(VideoViewsMixin):
             if not driver:
                 raise RuntimeError(f"Video driver for {self._next_hw_context} not initialized")
 
-            if self._current is not None:
-                # Use the settings of the existing video driver if we're switching to a new one
-                pixel_format = self._current.pixel_format
-                system_av_info = self._current.system_av_info
-                rotation = self._current.rotation
-                shared = self._current.shared_context
-            else:
-                pixel_format = self._pixel_format
-                system_av_info = self._system_av_info
-                rotation = self._rotation
-                shared = self._shared_context
+            # Use the settings of the existing video driver if we're switching to a new one
+            system_av_info = (
+                self._current.system_av_info if self._current else self._system_av_info
+            )
+
+            driver.pixel_format = self._pixel_format
 
             try:
-                driver.pixel_format = pixel_format
-            except NotImplementedError:
-                self._pixel_format = PixelFormat.RGB1555
-
-            try:
-                driver.rotation = rotation
-            except NotImplementedError:
+                driver.rotation = self._rotation
+            except UnsupportedEnvCall:
                 self._rotation = Rotation.NONE
 
-            try:
-                driver.shared_context = shared
-            except NotImplementedError:
-                self._shared_context = False
+            if isinstance(driver, OpenGlVideoDriver):
+                driver.shared_context = self._shared_context
 
             if isinstance(driver, VideoViewsDriver):
                 driver.view_status = self._view_status
@@ -247,7 +254,10 @@ class MultiVideoDriver(VideoViewsMixin):
             old_driver = self._current
             self._current = driver
 
-            if old_driver is not None and old_driver.active_context != HardwareContext.NONE:
+            if (
+                isinstance(old_driver, HardwareRenderVideoDriver)
+                and old_driver.active_context != HardwareContext.NONE
+            ):
                 # Let the outgoing driver notify the core (context_destroy)
                 # and release its resources while the core is still loaded,
                 # before the new driver's context_reset fires
@@ -261,16 +271,24 @@ class MultiVideoDriver(VideoViewsMixin):
 
             del old_driver
 
-            if self._context_negotiation is not None:
+            if (
+                isinstance(driver, ContextNegotiationVideoDriver)
+                and self._context_negotiation is not None
+            ):
                 try:
                     driver.context_negotiation_interface = self._context_negotiation
-                except NotImplementedError:
-                    pass  # This driver doesn't negotiate contexts; that's okay
+                except UnsupportedEnvCall:
+                    pass  # It's for another graphics API; that's okay
 
             # Must set the callback before setting the system AV info,
             # as setting the system AV info reinitializes the video driver immediately
             # and that requires calling the core-provided callbacks
-            driver.set_context(self._callback)
+            if isinstance(driver, HardwareRenderVideoDriver):
+                driver.set_context(self._callback)
+            elif self._next_hw_context != HardwareContext.NONE:
+                raise UnsupportedContextError(
+                    f"{type(driver).__name__} doesn't support {self._next_hw_context}"
+                )
 
             if system_av_info is not None:
                 driver.system_av_info = system_av_info
@@ -288,7 +306,10 @@ class MultiVideoDriver(VideoViewsMixin):
     @property
     @override
     def active_context(self) -> HardwareContext:
-        return self._current.active_context if self._current else HardwareContext.NONE
+        if isinstance(self._current, HardwareRenderVideoDriver):
+            return self._current.active_context
+
+        return HardwareContext.NONE
 
     @property
     @override
@@ -332,18 +353,14 @@ class MultiVideoDriver(VideoViewsMixin):
     @property
     @override
     def current_framebuffer(self) -> int:
-        if self._current is None:
+        if not isinstance(self._current, OpenGlVideoDriver):
             return 0
 
-        framebuffer = self._current.current_framebuffer
-        if framebuffer is None:
-            return 0
-
-        return framebuffer
+        return self._current.current_framebuffer or 0
 
     @override
     def get_proc_address(self, sym: bytes) -> retro_proc_address_t | None:
-        if self._current is None:
+        if not isinstance(self._current, OpenGlVideoDriver):
             return None
 
         return self._current.get_proc_address(sym)
@@ -428,7 +445,7 @@ class MultiVideoDriver(VideoViewsMixin):
     def get_software_framebuffer(
         self, width: int, height: int, flags: MemoryAccess
     ) -> retro_framebuffer | None:
-        if self._current:
+        if isinstance(self._current, SoftwareMappedVideoDriver):
             return self._current.get_software_framebuffer(width, height, flags)
 
         return None
@@ -436,14 +453,14 @@ class MultiVideoDriver(VideoViewsMixin):
     @property
     @override
     def hw_render_interface(self) -> retro_hw_render_interface | None:
-        if self._current:
+        if has_render_interface(self._current):
             return self._current.hw_render_interface
 
         return None
 
     @override
     def destroy_hw_context(self) -> None:
-        if self._current is not None:
+        if isinstance(self._current, HardwareRenderVideoDriver):
             self._current.destroy_hw_context()
 
     @property
@@ -466,23 +483,20 @@ class MultiVideoDriver(VideoViewsMixin):
                 f"got {type(interface).__name__}"
             )
 
+        current = self._current
+        if isinstance(current, ContextNegotiationVideoDriver):
+            current.context_negotiation_interface = interface
+
         # Copied so that the core doesn't have to keep its struct alive
         self._context_negotiation = deepcopy(interface)
 
-        if self._current is not None:
-            try:
-                self._current.context_negotiation_interface = interface
-            except NotImplementedError:
-                pass  # The active driver doesn't negotiate contexts; that's okay
-
     @override
     def context_negotiation_version(
-        self, interface_type: ContextNegotiationInterfaceType
+        self, interface_type: ContextNegotiationInterfaceType | int
     ) -> int | None:
-        if self._current is not None:
-            version = self._current.context_negotiation_version(interface_type)
-            if version is not None:
-                return version
+        current = self._current
+        if isinstance(current, ContextNegotiationVideoDriver):
+            return current.context_negotiation_version(interface_type)
 
         # Cores query negotiation support before requesting their context,
         # so the driver that would serve this interface type
@@ -492,14 +506,15 @@ class MultiVideoDriver(VideoViewsMixin):
         if factory is None:
             return None
 
-        return factory().context_negotiation_version(interface_type)
+        driver = factory()
+        if not isinstance(driver, ContextNegotiationVideoDriver):
+            return None
+
+        return driver.context_negotiation_version(interface_type)
 
     @property
     @override
     def shared_context(self) -> bool:
-        if self._current:
-            return self._current.shared_context
-
         return self._shared_context
 
     @shared_context.setter
@@ -510,8 +525,31 @@ class MultiVideoDriver(VideoViewsMixin):
 
         self._shared_context = value
 
-        if self._current:
+        if isinstance(self._current, OpenGlVideoDriver):
             self._current.shared_context = value
+
+    @override
+    def create_shared_context(self) -> retro_hw_shared_context | None:
+        return self.__opengl_driver().create_shared_context()
+
+    @override
+    def make_shared_context_current(self, context: retro_hw_shared_context, current: bool) -> bool:
+        return self.__opengl_driver().make_shared_context_current(context, current)
+
+    @override
+    def destroy_shared_context(self, context: retro_hw_shared_context) -> None:
+        self.__opengl_driver().destroy_shared_context(context)
+
+    def __opengl_driver(self) -> OpenGlVideoDriver:
+        """
+        Return the active driver.
+
+        :raises UnsupportedEnvCall: If it isn't an :class:`.OpenGlVideoDriver`.
+        """
+        if not isinstance(self._current, OpenGlVideoDriver):
+            raise UnsupportedEnvCall("The active driver doesn't use OpenGL")
+
+        return self._current
 
     @override
     def screenshot(self, prerotate: bool = True) -> Screenshot | None:

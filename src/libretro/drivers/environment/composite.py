@@ -67,8 +67,17 @@ from libretro.drivers.sensor import SensorDriver
 from libretro.drivers.timing import TimingDriver
 from libretro.drivers.user import UserDriver
 from libretro.drivers.vfs import FileSystemDriver
-from libretro.drivers.video import FrameBufferSpecial, VideoDriver, VideoViewsDriver
-from libretro.drivers.video.driver import UnsupportedContextError
+from libretro.drivers.video import (
+    ContextNegotiationVideoDriver,
+    FrameBufferSpecial,
+    HardwareRenderVideoDriver,
+    OpenGlVideoDriver,
+    SoftwareMappedVideoDriver,
+    UnsupportedContextError,
+    VideoDriver,
+    VideoViewsDriver,
+)
+from libretro.drivers.video._utils import has_render_interface
 
 from .default import DefaultEnvironmentDriver
 from .dict import DictEnvironmentDriver
@@ -593,12 +602,16 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
 
     @override
     def _set_hw_render(self, callback: TypedPointer[retro_hw_render_callback]) -> bool:
+        video = self._video
+        if not isinstance(video, HardwareRenderVideoDriver):
+            return False
+
         if not callback:
             raise ValueError("RETRO_ENVIRONMENT_SET_HW_RENDER doesn't accept NULL")
 
         core_callback = callback[0]
         try:
-            self._video.set_context(core_callback)
+            video.set_context(core_callback)
         except UnsupportedContextError:
             return False
 
@@ -618,11 +631,19 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
 
     @_return_on_raise(0)
     def _get_current_framebuffer(self) -> int:
-        return self._video.current_framebuffer or 0
+        video = self._video
+        if not isinstance(video, OpenGlVideoDriver):
+            return 0
+
+        return video.current_framebuffer or 0
 
     @_return_on_raise(0)
     def _get_hw_proc_address(self, sym: bytes) -> int:
-        proc = self._video.get_proc_address(sym)
+        video = self._video
+        if not isinstance(video, OpenGlVideoDriver):
+            return 0
+
+        proc = video.get_proc_address(sym)
 
         if not proc:
             return 0
@@ -1266,6 +1287,10 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
     def _get_current_software_framebuffer(
         self, framebuffer: TypedPointer[retro_framebuffer]
     ) -> bool:
+        video = self._video
+        if not isinstance(video, SoftwareMappedVideoDriver):
+            return False
+
         if not framebuffer:
             raise ValueError(
                 "RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER doesn't accept NULL"
@@ -1275,7 +1300,7 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
         width = core_fb.width
         height = core_fb.height
         access = core_fb.access_flags
-        fb = self._video.get_software_framebuffer(width, height, MemoryAccess(access))
+        fb = video.get_software_framebuffer(width, height, MemoryAccess(access))
         if not fb:
             return False
 
@@ -1289,12 +1314,15 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
     def _get_hw_render_interface(
         self, interface: TypedPointer[TypedPointer[retro_hw_render_interface]]
     ) -> bool:
+        video = self._video
+        if not has_render_interface(video):
+            return False
+
         if not interface:
             raise ValueError("RETRO_ENVIRONMENT_GET_HW_RENDER_INTERFACE doesn't accept NULL")
 
-        driver_interface = self._video.hw_render_interface
+        driver_interface = video.hw_render_interface
         if not driver_interface:
-            # This video driver doesn't provide (or need) a hardware render interface
             return False
 
         interface[0] = cast(pointer(driver_interface), TypedPointer[retro_hw_render_interface])
@@ -1324,6 +1352,10 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
     def _set_hw_render_context_negotiation_interface(
         self, interface: TypedPointer[retro_hw_render_context_negotiation_interface]
     ) -> bool:
+        video = self._video
+        if not isinstance(video, ContextNegotiationVideoDriver):
+            return False
+
         if not interface:
             raise ValueError(
                 "RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE doesn't accept NULL"
@@ -1336,12 +1368,7 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
                 0
             ]
 
-        try:
-            self._video.context_negotiation_interface = iface
-        except NotImplementedError:
-            # The video driver doesn't support context negotiation
-            return False
-
+        video.context_negotiation_interface = iface  # Raises UnsupportedEnvCall for the wrong API
         return True
 
     @property
@@ -1369,16 +1396,23 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
         """
         Return whether the underlying :class:`.VideoDriver` is configured for a shared HW context.
 
+        Always :obj:`False` unless the driver is an :class:`.OpenGlVideoDriver`.
+
         .. seealso::
 
             :attr:`.EnvironmentCall.SET_HW_SHARED_CONTEXT`
                 The environment call that enables shared-context mode.
         """
-        return self._video.shared_context
+        video = self._video
+        return isinstance(video, OpenGlVideoDriver) and video.shared_context
 
     @override
     def _set_hw_shared_context(self) -> bool:
-        self._video.shared_context = True
+        video = self._video
+        if not isinstance(video, OpenGlVideoDriver):
+            return False
+
+        video.shared_context = True
         return True
 
     @property
@@ -2148,18 +2182,17 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
     def _get_hw_render_context_negotiation_interface_support(
         self, support: TypedPointer[retro_hw_render_context_negotiation_interface]
     ) -> bool:
+        video = self._video
+        if not isinstance(video, ContextNegotiationVideoDriver):
+            return False
+
         if not support:
             raise ValueError(
                 "RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT "
                 "doesn't accept NULL"
             )
 
-        try:
-            interface_type = ContextNegotiationInterfaceType(support[0].interface_type)
-        except ValueError:
-            return False
-
-        version = self._video.context_negotiation_version(interface_type)
+        version = video.context_negotiation_version(support[0].interface_type)
         if version is None:
             return False
 

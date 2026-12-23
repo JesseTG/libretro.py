@@ -19,7 +19,6 @@ from contextlib import suppress
 from copy import deepcopy
 from ctypes import (
     Structure,
-    byref,
     c_char_p,
     c_int,
     c_uint32,
@@ -32,7 +31,6 @@ from warnings import warn
 
 from libretro.api._utils import address
 from libretro.api.av import retro_game_geometry, retro_system_av_info
-from libretro.api.proc import retro_proc_address_t
 from libretro.api.video import (
     RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
     RETRO_HW_RENDER_INTERFACE_VULKAN_VERSION,
@@ -66,8 +64,16 @@ from libretro.api.video import (
     retro_vulkan_wait_sync_index_t,
 )
 from libretro.ctypes import CStringArg, TypedFunctionPointer, TypedPointer, c_void_ptr
+from libretro.error import UnsupportedEnvCall
 
-from ..driver import FrameBufferSpecial, Screenshot, UnsupportedContextError, VideoDriver
+from ..driver import (
+    ContextNegotiationVideoDriver,
+    FrameBufferSpecial,
+    RenderInterfaceVideoDriver,
+    Screenshot,
+    SoftwareMappedVideoDriver,
+    UnsupportedContextError,
+)
 from ._typing import CBuffer, CData, ffi, vk
 
 _CONTEXTS = frozenset((HardwareContext.NONE, HardwareContext.VULKAN))
@@ -341,7 +347,11 @@ def _rotate_rgba32(
 
 
 @final
-class VulkanVideoDriver(VideoDriver):
+class VulkanVideoDriver(
+    SoftwareMappedVideoDriver,
+    RenderInterfaceVideoDriver[retro_hw_render_interface_vulkan],
+    ContextNegotiationVideoDriver[retro_hw_render_context_negotiation_interface_vulkan],
+):
     """
     A headless Vulkan video driver for hardware-rendered cores.
 
@@ -380,6 +390,7 @@ class VulkanVideoDriver(VideoDriver):
             if ``gpu_index`` is negative,
             or if ``negotiation_version`` is not a supported version.
         """
+        super().__init__()
         if not (1 <= sync_indices <= 32):
             raise ValueError(f"Expected 1 <= sync_indices <= 32, got {sync_indices}")
 
@@ -549,15 +560,6 @@ class VulkanVideoDriver(VideoDriver):
 
     @property
     @override
-    def current_framebuffer(self) -> int | None:
-        return None  # Only meaningful for OpenGL
-
-    @override
-    def get_proc_address(self, sym: bytes) -> retro_proc_address_t | None:
-        return None  # Only meaningful for OpenGL; Vulkan cores use get_instance_proc_addr
-
-    @property
-    @override
     def rotation(self) -> Rotation:
         return self._rotation
 
@@ -690,54 +692,43 @@ class VulkanVideoDriver(VideoDriver):
     @override
     def context_negotiation_interface(
         self,
-    ) -> retro_hw_render_context_negotiation_interface | None:
+    ) -> retro_hw_render_context_negotiation_interface_vulkan | None:
         return self._negotiation
 
     @context_negotiation_interface.setter
     @override
     def context_negotiation_interface(
-        self, interface: retro_hw_render_context_negotiation_interface | None
+        self, interface: retro_hw_render_context_negotiation_interface_vulkan | None
     ) -> None:
         if interface is None:
             self._negotiation = None
             return
 
-        if not isinstance(interface, retro_hw_render_context_negotiation_interface):
-            raise TypeError(
-                "Expected a retro_hw_render_context_negotiation_interface or None, "
-                f"got {type(interface).__name__}"
+        if (
+            isinstance(interface, retro_hw_render_context_negotiation_interface)
+            and interface.interface_type != ContextNegotiationInterfaceType.VULKAN
+        ):
+            raise UnsupportedEnvCall(
+                f"Expected a Vulkan negotiation interface, got type {interface.interface_type}"
             )
 
         if not isinstance(interface, retro_hw_render_context_negotiation_interface_vulkan):
-            # Reinterpret the base struct as the full Vulkan layout;
-            # deepcopy skips the version 2 fields, which a version 1 core's struct lacks
-            interface = ctypes.cast(
-                byref(interface),
-                TypedPointer[retro_hw_render_context_negotiation_interface_vulkan],
-            )[0]
+            raise TypeError(
+                "Expected a retro_hw_render_context_negotiation_interface_vulkan or None, "
+                f"got {type(interface).__name__}"
+            )
 
-        assert isinstance(interface, retro_hw_render_context_negotiation_interface_vulkan)
         # Copied so that the core doesn't have to keep its struct alive
         self._negotiation = deepcopy(interface)
 
     @override
     def context_negotiation_version(
-        self, interface_type: ContextNegotiationInterfaceType
-    ) -> int | None:
+        self, interface_type: ContextNegotiationInterfaceType | int
+    ) -> int:
         if interface_type != ContextNegotiationInterfaceType.VULKAN:
-            return None
+            return 0
 
         return self._negotiation_version
-
-    @property
-    @override
-    def shared_context(self) -> bool:
-        return False
-
-    @shared_context.setter
-    @override
-    def shared_context(self, value: bool) -> None:
-        raise NotImplementedError("Shared contexts are only meaningful for OpenGL")
 
     @property
     def sync_indices(self) -> int:

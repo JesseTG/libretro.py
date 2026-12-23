@@ -33,12 +33,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `VulkanVideoDriver` implements `RETRO_ENVIRONMENT_GET_CURRENT_SOFTWARE_FRAMEBUFFER`
   by handing the core a pointer to persistently-mapped host-visible Vulkan memory.
 - Implemented `RETRO_ENVIRONMENT_SET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE`
-  and `RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT`,
-  and added a `context_negotiation_interface` property to `VideoDriver`.
-- Added `VideoDriver.context_negotiation_version`,
-  which lets each driver report the negotiation interface version it supports;
+  and `RETRO_ENVIRONMENT_GET_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_SUPPORT`
+  through the new `ContextNegotiationVideoDriver` protocol.
   `VulkanVideoDriver` accepts a `negotiation_version` argument
   so cores can be tested against the version 1 negotiation interface.
+- Added protocols for what only some video drivers can do:
+  `SoftwareMappedVideoDriver`, `RenderInterfaceVideoDriver`,
+  `HardwareRenderVideoDriver`, `OpenGlVideoDriver` and `ContextNegotiationVideoDriver`.
+  `CompositeEnvironmentDriver` refuses the environment calls
+  of the protocols that a driver doesn't implement.
+- Added `AvDriver`, the protocol for drivers with a `system_av_info` property.
+- Added `create_shared_context`, `make_shared_context_current`
+  and `destroy_shared_context` to `OpenGlVideoDriver`.
+  `ModernGlVideoDriver` refuses all three for now.
+
+### Changed
+
+- **BREAKING:** Moved these members of `VideoDriver` to the new protocols:
+  - `get_software_framebuffer` to `SoftwareMappedVideoDriver`.
+  - `hw_render_interface` to `RenderInterfaceVideoDriver`.
+  - `supported_contexts`, `active_context`, `preferred_context`
+    and `set_context` to `HardwareRenderVideoDriver`.
+  - `current_framebuffer`, `get_proc_address`
+    and `shared_context` to `OpenGlVideoDriver`.
+- **BREAKING:** Video drivers that can't rotate frames
+  must raise `UnsupportedEnvCall` instead of `NotImplementedError`.
+- Moved `VideoViewsDriver` to `libretro.drivers.video.driver`.
+
+### Removed
+
+- **BREAKING:** Removed `SoftwareVideoDriver`.
+  Implement `VideoDriver` instead.
+
+### Fixed
+
+- `RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT` now returns `false`
+  with a driver that doesn't use OpenGL,
+  rather than raising `NotImplementedError`.
 
 ## [0.13.0] - 2026-12-17
 

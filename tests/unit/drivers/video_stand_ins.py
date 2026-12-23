@@ -1,4 +1,4 @@
-"""A :class:`.VideoDriver` that draws nothing, for tests that need one without views."""
+"""Video drivers that draw nothing, for tests that need one without certain protocols."""
 
 from __future__ import annotations
 
@@ -7,31 +7,29 @@ from typing import ClassVar, override
 
 from libretro.api import (
     HardwareContext,
-    MemoryAccess,
     PixelFormat,
     Rotation,
-    retro_framebuffer,
     retro_game_geometry,
     retro_hw_render_callback,
-    retro_hw_render_context_negotiation_interface,
-    retro_hw_render_interface,
-    retro_proc_address_t,
     retro_system_av_info,
 )
-from libretro.drivers import FrameBufferSpecial, Screenshot, VideoDriver
+from libretro.drivers import (
+    FrameBufferSpecial,
+    HardwareRenderVideoDriver,
+    Screenshot,
+    UnsupportedContextError,
+    VideoDriver,
+)
 
 
 class PlainVideoDriver(VideoDriver):
-    """Implements :class:`.VideoDriver` for :attr:`CONTEXT`, drawing nothing."""
-
-    CONTEXT: ClassVar[HardwareContext] = HardwareContext.NONE
+    """Implements :class:`.VideoDriver` and nothing else."""
 
     def __init__(self) -> None:
         super().__init__()
         self._rotation = Rotation.NONE
         self._pixel_format = PixelFormat.RGB1555
         self._system_av_info: retro_system_av_info | None = None
-        self._shared_context = False
 
     @override
     def refresh(
@@ -47,38 +45,6 @@ class PlainVideoDriver(VideoDriver):
     @override
     def reinit(self) -> None:
         pass
-
-    @property
-    @override
-    def supported_contexts(self) -> Set[HardwareContext]:
-        return {HardwareContext.NONE, self.CONTEXT}
-
-    @property
-    @override
-    def active_context(self) -> HardwareContext:
-        return self.CONTEXT
-
-    @property
-    @override
-    def preferred_context(self) -> HardwareContext | None:
-        return self.CONTEXT
-
-    @override
-    def set_context(self, callback: retro_hw_render_callback) -> None:
-        pass
-
-    @override
-    def destroy_hw_context(self) -> None:
-        pass
-
-    @property
-    @override
-    def current_framebuffer(self) -> int | None:
-        return None
-
-    @override
-    def get_proc_address(self, sym: bytes) -> retro_proc_address_t | None:
-        return None
 
     @property
     @override
@@ -114,6 +80,7 @@ class PlainVideoDriver(VideoDriver):
     @override
     def system_av_info(self, av_info: retro_system_av_info) -> None:
         self._system_av_info = av_info
+        self.reinit()
 
     @property
     @override
@@ -126,40 +93,46 @@ class PlainVideoDriver(VideoDriver):
         pass
 
     @override
-    def get_software_framebuffer(
-        self, width: int, height: int, flags: MemoryAccess
-    ) -> retro_framebuffer | None:
-        return None
-
-    @property
-    @override
-    def hw_render_interface(self) -> retro_hw_render_interface | None:
-        return None
-
-    @property
-    @override
-    def context_negotiation_interface(
-        self,
-    ) -> retro_hw_render_context_negotiation_interface | None:
-        return None
-
-    @context_negotiation_interface.setter
-    @override
-    def context_negotiation_interface(
-        self, interface: retro_hw_render_context_negotiation_interface | None
-    ) -> None:
-        raise NotImplementedError
-
-    @property
-    @override
-    def shared_context(self) -> bool:
-        return self._shared_context
-
-    @shared_context.setter
-    @override
-    def shared_context(self, value: bool) -> None:
-        self._shared_context = value
-
-    @override
     def screenshot(self, prerotate: bool = True) -> Screenshot | None:
         return None
+
+
+class PlainHardwareVideoDriver(PlainVideoDriver, HardwareRenderVideoDriver):
+    """Implements :class:`.HardwareRenderVideoDriver` for :attr:`CONTEXT`."""
+
+    CONTEXT: ClassVar[HardwareContext] = HardwareContext.OPENGL_CORE
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._requested = HardwareContext.NONE
+        self._active = HardwareContext.NONE
+
+    @override
+    def reinit(self) -> None:
+        self._active = self._requested
+
+    @property
+    @override
+    def supported_contexts(self) -> Set[HardwareContext]:
+        return {HardwareContext.NONE, self.CONTEXT}
+
+    @property
+    @override
+    def active_context(self) -> HardwareContext:
+        return self._active
+
+    @property
+    @override
+    def preferred_context(self) -> HardwareContext | None:
+        return self.CONTEXT
+
+    @override
+    def set_context(self, callback: retro_hw_render_callback) -> None:
+        if callback.context_type not in self.supported_contexts:
+            raise UnsupportedContextError(f"Unsupported context: {callback.context_type}")
+
+        self._requested = HardwareContext(callback.context_type)
+
+    @override
+    def destroy_hw_context(self) -> None:
+        pass
