@@ -22,7 +22,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   when a key in its script goes down or up.
   Scripts that call `InputDriver.keyboard_event` for the same keys should stop,
   or else the core gets each event twice.
-- The `keyboard_test` sample core now lists the keyboard events it gets in its system RAM.
+- **BREAKING:** `Session.run` now polls the input and sensor drivers once per frame,
+  when the core first reads input or after the frame if it never does.
+  RetroArch does the same by default.
+  Scripts for cores that poll more than once per frame
+  now take one step per frame instead of one per poll.
+  Calling `Session.core.run` directly takes no steps,
+  so the core keeps the last frame's input.
+- The `keyboard_test` sample core now reads input,
+  polls twice per frame,
+  and lists the keyboard events it gets in its system RAM.
 
 ### Fixed
 

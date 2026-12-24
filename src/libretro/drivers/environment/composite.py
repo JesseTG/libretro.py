@@ -365,7 +365,6 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
     @override
     @_return_on_raise(None)
     def input_poll(self) -> None:
-        # TODO: Ensure this isn't called more than once per frame
         self._input.poll()
 
         if self._sensor is not None:

@@ -1106,6 +1106,8 @@ class Session(
         self._system_av_info: retro_system_av_info | None = None
         self._pending_callback_exceptions: list[Exception] = []
         self._is_exited = False
+        # Like RETRO_CORE_FLAG_INPUT_POLLED in RetroArch's runloop.c
+        self._input_polled = False
 
     def __enter__(self):
         """
@@ -1422,6 +1424,11 @@ class Session(
 
         Polls per-frame drivers, ticks the timing driver, and calls ``retro_run``.
 
+        However often the core polls,
+        the input and sensor drivers are polled once per frame:
+        when the core first reads input, or after ``retro_run`` if it never does.
+        RetroArch does the same by default.
+
         :raises CoreShutDownException: If the session has exited or the core has shut down.
         """
         if self._is_exited or self.is_shutdown:
@@ -1449,9 +1456,36 @@ class Session(
             # Like runloop_iterate in RetroArch's runloop.c
             self._camera.poll()
 
-        # TODO: Ensure that input is not polled more than once per frame
+        self._input_polled = False
         self._core.run()
+        self._ensure_input_polled()
         self._raise_pending_exceptions("retro_run")
+
+    @override
+    def input_poll(self) -> None:
+        """
+        Do nothing, since :meth:`input_state` polls when needed.
+
+        .. seealso::
+
+            :meth:`run`
+                Describes when the input and sensor drivers are polled.
+
+            :data:`~libretro.api.input.device.retro_input_poll_t`
+                The C function pointer type whose signature this method implements.
+        """
+
+    @override
+    def input_state(self, port: Port, device: int, index: int, id: int) -> int:
+        self._ensure_input_polled()
+        return super().input_state(port, device, index, id)
+
+    def _ensure_input_polled(self) -> None:
+        """Poll the input and sensor drivers, unless this frame already has."""
+        if not self._input_polled:
+            # Set this first; polling can send key events, and the core may read input in response
+            self._input_polled = True
+            super().input_poll()
 
     def reset(self) -> None:
         """

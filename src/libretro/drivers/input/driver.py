@@ -37,10 +37,10 @@ class InputDriver(Protocol):
     @abstractmethod
     def poll(self) -> None:
         """
-        Sample fresh input state for the upcoming frame.
+        Sample fresh input state for the current frame.
 
-        Called by the session once per frame before the core's
-        :meth:`.Core.run` so subsequent :meth:`state` queries see consistent input.
+        Called by :meth:`.Session.run` once per frame,
+        so that every :meth:`state` query in a frame sees the same input.
         Drivers that notice a key going down or up should report it here
         with :meth:`keyboard_event`.
 

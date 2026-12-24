@@ -336,7 +336,6 @@ class IterableInputDriver(InputDriver):
 
     @override
     def poll(self) -> None:
-        # TODO: handle cases where the core calls this method multiple times in a frame
         if not self._input_generator:
             return
 
