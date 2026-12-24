@@ -41,6 +41,8 @@ class InputDriver(Protocol):
 
         Called by the session once per frame before the core's
         :meth:`.Core.run` so subsequent :meth:`state` queries see consistent input.
+        Drivers that notice a key going down or up should report it here
+        with :meth:`keyboard_event`.
 
         .. seealso::
 

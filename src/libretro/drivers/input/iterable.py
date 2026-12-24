@@ -10,6 +10,7 @@
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
+from string import ascii_lowercase, ascii_uppercase
 from typing import Literal, overload, override
 
 from libretro.api.input import (
@@ -26,6 +27,7 @@ from libretro.api.input import (
     JoypadState,
     Key,
     KeyboardState,
+    KeyModifier,
     LightGunState,
     MouseState,
     Pointer,
@@ -143,6 +145,60 @@ InputStateIterable = Iterable[InputPollResult | Sequence[InputPollResult]]
 type InputStateGenerator = Callable[[], InputStateIterator]
 InputStateSource = InputStateGenerator | InputStateIterable | InputStateIterator
 
+# Count while their key is held
+_HELD_MODIFIERS = {
+    Key.LSHIFT: KeyModifier.SHIFT,
+    Key.RSHIFT: KeyModifier.SHIFT,
+    Key.LCTRL: KeyModifier.CTRL,
+    Key.RCTRL: KeyModifier.CTRL,
+    Key.LALT: KeyModifier.ALT,
+    Key.RALT: KeyModifier.ALT,
+    Key.LMETA: KeyModifier.META,
+    Key.RMETA: KeyModifier.META,
+    # What RetroArch calls the Windows keys
+    Key.LSUPER: KeyModifier.META,
+    Key.RSUPER: KeyModifier.META,
+}
+
+# Flip on each press of their key
+_LOCK_MODIFIERS = {
+    Key.NUMLOCK: KeyModifier.NUMLOCK,
+    Key.CAPSLOCK: KeyModifier.CAPSLOCK,
+    Key.SCROLLOCK: KeyModifier.SCROLLOCK,
+}
+
+_MODIFIER_KEYS = _HELD_MODIFIERS.keys() | _LOCK_MODIFIERS.keys()
+
+_SHIFTED = str.maketrans(
+    ascii_lowercase + "`1234567890-=[]\\;',./",
+    ascii_uppercase + '~!@#$%^&*()_+{}|:"<>?',
+)
+
+# From Key.KP0 to Key.KP_EQUALS
+_KEYPAD = "0123456789./*-+\r="
+
+
+def _get_character(key: Key, modifiers: KeyModifier) -> str:
+    """Return the character that a key types on a US keyboard, or NUL if it types none."""
+    if modifiers & (KeyModifier.CTRL | KeyModifier.ALT | KeyModifier.META):
+        return "\0"
+
+    if Key.KP0 <= key <= Key.KP_EQUALS:
+        # The digits and period need Num Lock
+        if key <= Key.KP_PERIOD and KeyModifier.NUMLOCK not in modifiers:
+            return "\0"
+        return _KEYPAD[key - Key.KP0]
+
+    if key in (Key.CLEAR, Key.PAUSE) or key > Key.DELETE:
+        return "\0"
+
+    character = chr(key)  # The other key codes are ASCII
+    shift = KeyModifier.SHIFT in modifiers
+    if character.isalpha() and KeyModifier.CAPSLOCK in modifiers:
+        shift = not shift
+
+    return character.translate(_SHIFTED) if shift else character
+
 
 class IterableInputDriver(InputDriver):
     """
@@ -150,6 +206,33 @@ class IterableInputDriver(InputDriver):
 
     Each call to :meth:`poll` advances one step through the supplied source,
     making it convenient to script deterministic input sequences for tests.
+
+    Each poll also tells the core's :attr:`keyboard_callback` which keys went down or up.
+    Any :class:`.Key` or :class:`.KeyboardState` in a step holds its keys down, on any port;
+    a step with neither releases every key.
+    To hold keys while using another device, yield a :class:`.PortState` with both.
+    Keys that change in the same step are reported as if someone typed them:
+    releases before presses, with modifiers going down first and coming up last.
+    Each press comes with the character that the key types on a US keyboard.
+    For example, this script types ``A``, then ``b``:
+
+    >>> from libretro.api import Key, KeyboardState
+    >>> from libretro.api import retro_keyboard_callback, retro_keyboard_event_t
+    >>> from libretro.drivers import IterableInputDriver
+    >>> def on_key(down, key, character, modifiers):
+    ...     print("down" if down else "up", Key(key).name, character, modifiers)
+    >>> driver = IterableInputDriver([KeyboardState(lshift=True, a=True), Key.B])
+    >>> driver.keyboard_callback = retro_keyboard_callback(retro_keyboard_event_t(on_key))
+    >>> driver.poll()
+    down LSHIFT 0 1
+    down A 65 1
+    >>> driver.poll()
+    up A 0 1
+    up LSHIFT 0 0
+    down B 98 0
+
+    For other layouts, or text that no key types,
+    call :meth:`.InputDriver.keyboard_event` yourself.
     """
 
     _input_generator: InputStateSource
@@ -161,6 +244,8 @@ class IterableInputDriver(InputDriver):
     _bitmasks_supported: bool | None
     _max_users: int | None
     _keyboard_callback: retro_keyboard_callback | None
+    _held_keys: set[Key]
+    _locks: KeyModifier
 
     def __init__(
         self,
@@ -189,6 +274,8 @@ class IterableInputDriver(InputDriver):
         self._bitmasks_supported = bitmasks_supported
         self._max_users = max_users
         self._keyboard_callback = None
+        self._held_keys = set()
+        self._locks = KeyModifier.NONE
 
     @property
     @override
@@ -263,8 +350,59 @@ class IterableInputDriver(InputDriver):
                     self._input_generator_state = iter(it)
 
         self._input_poll_result = next(self._input_generator_state or iter(()), None)
+        self._send_keyboard_events()
 
-        # TODO: Send keyboard callback events
+    def _send_keyboard_events(self) -> None:
+        """Tell the core about each key that went down or up since the last poll."""
+        held = self._find_held_keys()
+        released = sorted(self._held_keys - held, key=lambda key: (key in _MODIFIER_KEYS, key))
+        pressed = sorted(held - self._held_keys, key=lambda key: (key not in _MODIFIER_KEYS, key))
+
+        for key in released:
+            self._held_keys.remove(key)
+            self.keyboard_event(False, key, "\0", self._get_modifiers())
+
+        for key in pressed:
+            self._held_keys.add(key)
+            self._locks ^= _LOCK_MODIFIERS.get(key, KeyModifier.NONE)
+            modifiers = self._get_modifiers()
+            self.keyboard_event(True, key, _get_character(key, modifiers), modifiers)
+
+    def _get_modifiers(self) -> KeyModifier:
+        """Return the modifiers that are held or locked."""
+        modifiers = self._locks
+        for key in self._held_keys & _HELD_MODIFIERS.keys():
+            modifiers |= _HELD_MODIFIERS[key]
+
+        return modifiers
+
+    def _find_held_keys(self) -> set[Key]:
+        """Return the keys that the last poll result holds down on any port."""
+        if (
+            self._device_capabilities is not None
+            and InputDeviceFlag.KEYBOARD not in self._device_capabilities
+        ):
+            return set()
+
+        match self._input_poll_result:
+            case [*results]:
+                pass
+            case result:
+                results = [result]
+
+        keys: set[Key] = set()
+        for result in results[: self._max_users]:
+            match result:
+                case Key():
+                    keys.add(result)
+                case (KeyboardState() as keyboard) | PortState(
+                    keyboard=KeyboardState() as keyboard
+                ):
+                    keys.update(key for key in Key if keyboard[key])
+                case _:
+                    pass
+
+        return keys
 
     @override
     def state(self, port: Port, device: InputDevice, index: int, id: int) -> int:

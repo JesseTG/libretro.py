@@ -16,6 +16,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Added `KeyboardState.undo`.
 
+### Changed
+
+- **BREAKING:** `IterableInputDriver` now calls the core's keyboard callback
+  when a key in its script goes down or up.
+  Scripts that call `InputDriver.keyboard_event` for the same keys should stop,
+  or else the core gets each event twice.
+- The `keyboard_test` sample core now lists the keyboard events it gets in its system RAM.
+
 ### Fixed
 
 - `KeyboardState` no longer raises `AttributeError`
