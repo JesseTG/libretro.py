@@ -558,6 +558,7 @@ class KeyboardState(InputDeviceState):
     menu: bool = False
     power: bool = False
     euro: bool = False
+    undo: bool = False
     oem_102: bool = False
 
     browser_back: bool = False
@@ -601,6 +602,12 @@ class KeyboardState(InputDeviceState):
                 return self.return_key
             case Key.BREAK:
                 return self.break_key
+            # libretro.h leaves out an L
+            case Key.SCROLLOCK:
+                return self.scrolllock
+            # Not a real key, so it has no field
+            case Key.UNKNOWN:
+                return False
             case Key():
                 return getattr(self, item.name.lower())
             case int(i) if i in Key:

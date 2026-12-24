@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import copy
+from dataclasses import fields
 
 import pytest
 
-from libretro.api import Key, KeyModifier, retro_keyboard_callback
+from libretro.api import Key, KeyboardState, KeyModifier, retro_keyboard_callback
 
 
 def test_retro_keyboard_callback_default() -> None:
@@ -33,3 +34,18 @@ def test_retro_keyboard_callback_rejects_invalid_character() -> None:
     cb = retro_keyboard_callback()
     with pytest.raises(ValueError):
         cb(True, Key.A, "ab", KeyModifier.NONE)
+
+
+@pytest.mark.parametrize("key", Key)
+def test_keyboard_state_starts_with_every_key_up(key: Key) -> None:
+    assert KeyboardState()[key] is False
+    assert KeyboardState()[int(key)] is False
+
+
+def test_keyboard_state_has_one_field_per_key() -> None:
+    held = [
+        [key for key in Key if KeyboardState(**{field.name: True})[key]]
+        for field in fields(KeyboardState)
+    ]
+
+    assert sorted(held) == [[key] for key in sorted(Key) if key != Key.UNKNOWN]

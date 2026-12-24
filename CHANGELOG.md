@@ -10,6 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > breaking changes may be introduced
 > at any time without warning.
 
+## [Unreleased]
+
+### Added
+
+- Added `KeyboardState.undo`.
+
+### Fixed
+
+- `KeyboardState` no longer raises `AttributeError`
+  when indexed with `Key.UNKNOWN`, `Key.SCROLLOCK`, or `Key.UNDO`.
+
 ## [0.15.0] - 2026-12-23
 
 ### Added
