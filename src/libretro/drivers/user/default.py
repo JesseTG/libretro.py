@@ -28,10 +28,13 @@ class DefaultUserDriver(UserDriver):
             :obj:`None` disables ``RETRO_ENVIRONMENT_GET_USERNAME``.
         :param language: The UI language to expose to cores.
             Defaults to :attr:`~libretro.api.user.Language.ENGLISH`.
+            :obj:`None` disables ``RETRO_ENVIRONMENT_GET_LANGUAGE``.
         :raises TypeError: If either argument is not of the expected type.
+        :raises ValueError: If ``language`` is an :class:`int`
+            that isn't a :class:`.Language` value.
         """
         self.username = username
-        self.language = Language(language)
+        self.language = language
 
     @property
     @override
@@ -64,7 +67,7 @@ class DefaultUserDriver(UserDriver):
         if not isinstance(language, (Language, int, type(None))):
             raise TypeError(f"Expected Language or int or None, got {type(language).__name__}")
 
-        self._language = Language(language)
+        self._language = None if language is None else Language(language)
 
     @language.deleter
     def language(self) -> None:

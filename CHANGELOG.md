@@ -10,6 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > breaking changes may be introduced
 > at any time without warning.
 
+## [Unreleased]
+
+### Fixed
+
+- `DefaultUserDriver(language=None)` and `driver.language = None`
+  no longer raise `ValueError`.
+- `DefaultUserDriver` now raises `TypeError`, as documented,
+  for a `language` of the wrong type.
+
 ## [0.16.0] - 2026-12-27
 
 ### Added
