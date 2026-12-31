@@ -17,6 +17,7 @@ from libretro.api import (
     retro_audio_callback,
     retro_audio_sample_float_callback,
     retro_av_enable_flags,
+    retro_calendar_time_interface,
     retro_camera_callback,
     retro_controller_info,
     retro_core_option_definition,
@@ -370,6 +371,11 @@ class DefaultEnvironmentDriver(DictEnvironmentDriver):
             ),
             EnvironmentCall.GET_VIDEO_VIEWS_STATUS: lambda data: self._get_video_views_status(
                 cast(data, TypedPointer[c_uint])
+            ),
+            EnvironmentCall.GET_CALENDAR_TIME_INTERFACE: lambda data: (
+                self._get_calendar_time_interface(
+                    cast(data, TypedPointer[retro_calendar_time_interface])
+                )
             ),
         }
 

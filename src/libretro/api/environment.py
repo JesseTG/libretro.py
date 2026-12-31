@@ -640,7 +640,7 @@ class EnvironmentCall(IntEnum):
     """
     Get functions that read calendar time and the time zone.
 
-    .. seealso:: :class:`.retro_calendar_time_interface`
+    .. seealso:: :class:`.retro_calendar_time_interface`, :class:`.CalendarDriverV1`
     """
 
     GET_VIDEO_SCREEN_BUFFER = RETRO_ENVIRONMENT_GET_VIDEO_SCREEN_BUFFER

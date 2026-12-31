@@ -44,6 +44,7 @@ from libretro.api._utils import (
 )
 from libretro.ctypes import TypedFunctionPointer, TypedPointer, c_void_ptr
 from libretro.drivers.audio import AudioDriver
+from libretro.drivers.calendar import CalendarDriverV1
 from libretro.drivers.camera import (
     CameraDriver,
     OpenGlCameraDriver,
@@ -129,6 +130,7 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
         jit_capable: bool | None = None,
         mic: MicrophoneDriver | None = None,
         device_power: PowerDriver | None = None,
+        calendar: CalendarDriverV1 | None = None,
     ):
         super().__init__()
         # isinstance(thing, ThingProtocol) is True if `thing` is itself a class,
@@ -258,6 +260,14 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
             raise TypeError(f"Expected PowerDriver or None, got {type(device_power).__qualname__}")
         self._device_power = device_power
 
+        if isinstance(calendar, type) or (
+            calendar is not None and not isinstance(calendar, CalendarDriverV1)
+        ):
+            raise TypeError(
+                f"Expected CalendarDriverV1 or None, got {type(calendar).__qualname__}"
+            )
+        self._calendar = calendar
+
         self._hw_render_callback: retro_hw_render_callback | None = None
         self._rumble_interface: retro_rumble_interface | None = None
         self._camera_callback: retro_camera_callback | None = None
@@ -274,6 +284,7 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
         self._led_interface: retro_led_interface | None = None
         self._midi_interface: retro_midi_interface | None = None
         self._mic_interface: retro_microphone_interface | None = None
+        self._calendar_interface: retro_calendar_time_interface | None = None
 
     @property
     def audio(self) -> AudioDriver:
@@ -2321,6 +2332,90 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
             power[0] = self._device_power.device_power
 
         # This envcall supports passing NULL to query for support
+        return True
+
+    @property
+    def calendar(self) -> CalendarDriverV1 | None:
+        """Return the :class:`.CalendarDriverV1` supplied at construction time, or ``None`` if absent."""
+        return self._calendar
+
+    @override
+    def _get_calendar_time_interface(
+        self, interface: TypedPointer[retro_calendar_time_interface]
+    ) -> bool:
+        if self._calendar is None:
+            return False
+
+        if not interface:
+            raise ValueError("RETRO_ENVIRONMENT_GET_CALENDAR_TIME_INTERFACE doesn't accept NULL")
+
+        requested = interface[0].interface_version
+        if requested == 0:
+            raise ValueError(
+                "RETRO_ENVIRONMENT_GET_CALENDAR_TIME_INTERFACE doesn't accept interface_version 0"
+            )
+
+        # libretro.h: never higher than the core's
+        version = min(requested, self._calendar.version)
+        if version < 1:
+            return False
+
+        if self._calendar_interface is None:
+            self._calendar_interface = retro_calendar_time_interface(
+                get_start_time=retro_calendar_get_start_time_t(self._calendar_get_start_time),
+                get_current_time=retro_calendar_get_current_time_t(
+                    self._calendar_get_current_time
+                ),
+                get_zone=retro_calendar_get_zone_t(self._calendar_get_zone),
+            )
+
+        interface[0] = self._calendar_interface
+        interface[0].interface_version = version
+        return True
+
+    @_return_on_raise(False)
+    def _calendar_get_start_time(self, time: TypedPointer[retro_calendar_time]) -> bool:
+        if self._calendar is None:
+            return False
+
+        if not time:
+            raise ValueError("retro_calendar_get_start_time_t doesn't accept NULL")
+
+        start_time = self._calendar.start_time
+        if start_time is None:
+            return False
+
+        time[0] = start_time
+        return True
+
+    @_return_on_raise(False)
+    def _calendar_get_current_time(self, time: TypedPointer[retro_calendar_time]) -> bool:
+        if self._calendar is None:
+            return False
+
+        if not time:
+            raise ValueError("retro_calendar_get_current_time_t doesn't accept NULL")
+
+        current_time = self._calendar.current_time
+        if current_time is None:
+            return False
+
+        time[0] = current_time
+        return True
+
+    @_return_on_raise(False)
+    def _calendar_get_zone(self, zone: TypedPointer[retro_calendar_zone]) -> bool:
+        if self._calendar is None:
+            return False
+
+        if not zone:
+            raise ValueError("retro_calendar_get_zone_t doesn't accept NULL")
+
+        clock_zone = self._calendar.zone
+        if clock_zone is None:
+            return False
+
+        zone[0] = clock_zone
         return True
 
     @override

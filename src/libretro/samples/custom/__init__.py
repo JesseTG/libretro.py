@@ -25,6 +25,7 @@ _NAMES = (
     "microphone_test",
     "power_test",
     "perf_test",
+    "calendar_test",
     "vfs_test",
     "memory_map_test",
     "savestate_test",

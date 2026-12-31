@@ -10,6 +10,7 @@ so long as it implements the necessary methods.
 import typing as _typing
 
 from .audio import *
+from .calendar import *
 from .camera import *
 from .content import *
 from .disk import *

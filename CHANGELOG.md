@@ -10,6 +10,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > breaking changes may be introduced
 > at any time without warning.
 
+## [Unreleased]
+
+### Added
+
+- Added the `CalendarDriverV1` protocol
+  for `RETRO_ENVIRONMENT_GET_CALENDAR_TIME_INTERFACE`,
+  and `OffsetCalendarDriver`,
+  whose clock is the system's moved to a starting time of your choosing.
+- Added a `calendar` argument to `Session` and `CompositeEnvironmentDriver`.
+  `Session` accepts a `datetime` or ISO 8601 string as a starting time,
+  and gives cores the system clock and time zone by default.
+- Added the `calendar_test` sample core.
+
 ## [0.16.1] - 2026-12-30
 
 ### Fixed

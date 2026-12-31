@@ -3,8 +3,11 @@ Types for reading calendar time and the time zone from the frontend.
 
 .. seealso::
 
-    :mod:`libretro.drivers`
-        libretro.py's drivers, none of which provide a calendar clock yet.
+    :class:`.CalendarDriverV1`
+        The :class:`~typing.Protocol` that uses these types to provide a clock to a :class:`.Core`.
+
+    :mod:`libretro.drivers.calendar`
+        libretro.py's included :class:`.CalendarDriverV1` implementations.
 """
 
 import datetime as dt

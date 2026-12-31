@@ -38,7 +38,7 @@ function(add_custom_core)
     )
 endfunction()
 
-# --- Driver-specific cores (17) -----------------------------------------
+# --- Driver-specific cores (18) -----------------------------------------
 
 add_custom_core(NAME led_test)
 add_custom_core(NAME log_test)
@@ -49,6 +49,7 @@ add_custom_core(NAME video_views_test)
 add_custom_core(NAME microphone_test)
 add_custom_core(NAME power_test)
 add_custom_core(NAME perf_test)
+add_custom_core(NAME calendar_test)
 add_custom_core(NAME vfs_test)
 add_custom_core(NAME memory_map_test)
 add_custom_core(NAME savestate_test)

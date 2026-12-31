@@ -33,6 +33,7 @@ ALL_SAMPLE_CORES = [
     ("custom", "microphone_test"),
     ("custom", "power_test"),
     ("custom", "perf_test"),
+    ("custom", "calendar_test"),
     ("custom", "vfs_test"),
     ("custom", "memory_map_test"),
     ("custom", "savestate_test"),

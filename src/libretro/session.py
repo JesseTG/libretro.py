@@ -1,5 +1,6 @@
 """High-level harness that drives a :class:`.Core` through its libretro lifecycle."""
 
+import datetime as dt
 import warnings
 from collections.abc import Callable, Generator, Iterable, Iterator, Mapping, Sequence
 from copy import deepcopy
@@ -30,6 +31,7 @@ from libretro.core import Core, CoreInterface
 from libretro.drivers import (
     ArrayAudioDriver,
     AudioDriver,
+    CalendarDriverV1,
     CameraDriver,
     CompositeEnvironmentDriver,
     ConstantPowerDriver,
@@ -61,6 +63,7 @@ from libretro.drivers import (
     MicrophoneDriver,
     MidiDriver,
     MultiVideoDriver,
+    OffsetCalendarDriver,
     OptionDriver,
     PathDriver,
     PerfDriver,
@@ -123,6 +126,7 @@ type ThrottleStateArg = _OptionalArg[retro_throttle_state]
 type SavestateContextArg = _OptionalArg[SavestateContext]
 type MicDriverArg[M: MicrophoneDriver | None] = _OptionalArg[M]
 type PowerDriverArg[P: PowerDriver | None] = _OptionalArg[P] | retro_device_power
+type CalendarDriverArg[C: CalendarDriverV1 | None] = _OptionalArg[C] | dt.datetime | str
 
 
 def _to_audio_driver[A: AudioDriver](audio: AudioDriverArg[A]) -> A:
@@ -547,6 +551,38 @@ def _to_power_driver[P: PowerDriver](power: PowerDriverArg[P]) -> P | ConstantPo
             )
 
 
+@overload
+def _to_calendar_driver[C: CalendarDriverV1](calendar: C | Callable[[], C]) -> C: ...
+
+
+@overload
+def _to_calendar_driver(calendar: None | Callable[[], None]) -> None: ...
+
+
+@overload
+def _to_calendar_driver[C: CalendarDriverV1](calendar: Callable[[], C | None]) -> C | None: ...
+
+
+@overload
+def _to_calendar_driver(calendar: dt.datetime | str) -> OffsetCalendarDriver: ...
+
+
+def _to_calendar_driver[C: CalendarDriverV1](
+    calendar: CalendarDriverArg[C],
+) -> C | OffsetCalendarDriver | None:
+    match calendar:
+        case dt.datetime() | str():
+            return OffsetCalendarDriver(calendar)
+        case Callable():
+            return calendar()
+        case CalendarDriverV1() | None:
+            return calendar
+        case _:
+            raise TypeError(
+                f"Expected a CalendarDriverV1, datetime, str, a callable that returns a driver, or None; got {type(calendar).__name__}"
+            )
+
+
 def _default_timing_driver():
     return DefaultTimingDriver(retro_throttle_state(ThrottleMode.UNBLOCKED, 0.0), 60.0)
 
@@ -580,6 +616,7 @@ _Midi = TypeVar("_Midi", bound=MidiDriver | None, default=GeneratorMidiDriver)
 _Timing = TypeVar("_Timing", bound=TimingDriver | None, default=DefaultTimingDriver)
 _Mic = TypeVar("_Mic", bound=MicrophoneDriver | None, default=GeneratorMicrophoneDriver)
 _Power = TypeVar("_Power", bound=PowerDriver | None, default=ConstantPowerDriver)
+_Calendar = TypeVar("_Calendar", bound=CalendarDriverV1 | None, default=OffsetCalendarDriver)
 
 
 class Session(
@@ -603,6 +640,7 @@ class Session(
         _Timing,
         _Mic,
         _Power,
+        _Calendar,
     ],
 ):
     """
@@ -632,6 +670,7 @@ class Session(
     _timing: _Timing
     _mic: _Mic
     _device_power: _Power
+    _calendar: _Calendar
 
     def __init__(
         self,
@@ -662,6 +701,7 @@ class Session(
         jit_capable: bool | None = True,
         mic: MicDriverArg[_Mic] = GeneratorMicrophoneDriver,
         device_power: PowerDriverArg[_Power] = ConstantPowerDriver,
+        calendar: CalendarDriverArg[_Calendar] = OffsetCalendarDriver,
     ):
         """
         Initialize the session with a core, optional game content, and driver implementations.
@@ -1055,13 +1095,33 @@ class Session(
             Defaults to a :class:`.ConstantPowerDriver`
             reporting a fully charged, plugged-in device.
 
+        :param calendar: The calendar driver that reports the date, time, and time zone to the core.
+            May be one of the following:
+
+            :class:`.CalendarDriverV1`
+                Will be used as-is.
+
+            :class:`~datetime.datetime`, :class:`str`
+                Will be wrapped in an :class:`.OffsetCalendarDriver`
+                whose clock starts at this time.
+
+            :class:`~collections.abc.Callable` () -> :class:`.CalendarDriverV1` | :obj:`None`
+                Zero-argument function that returns a :class:`.CalendarDriverV1` or :obj:`None`.
+
+            :obj:`None`
+                The calendar time interface will be unavailable to the core.
+
+            Defaults to an :class:`.OffsetCalendarDriver`
+            that follows the system clock and time zone.
+
         :raises TypeError: If ``core`` is not a :class:`.Core`,
             :class:`ctypes.CDLL`, or a filesystem path,
             or if any driver argument is not one of its permitted types.
         :raises ValueError: If ``video`` is given a driver map without an entry
             for :attr:`.HardwareContext.NONE`,
-            or if ``options`` is given a :class:`~collections.abc.Mapping`
-            whose keys and values are not all :class:`str` or all :class:`bytes`.
+            if ``options`` is given a :class:`~collections.abc.Mapping`
+            whose keys and values are not all :class:`str` or all :class:`bytes`,
+            or if ``calendar`` is given a :class:`str` that isn't a date and time.
         """
         match core:
             case Core():
@@ -1099,6 +1159,7 @@ class Session(
             jit_capable=jit_capable,
             mic=_to_mic_driver(mic),
             device_power=_to_power_driver(device_power),
+            calendar=_to_calendar_driver(calendar),
         )
 
         self._game = game
@@ -1347,6 +1408,11 @@ class Session(
     @override
     def power(self) -> _Power:
         return self._device_power
+
+    @property
+    @override
+    def calendar(self) -> _Calendar:
+        return self._calendar
 
     @property
     def core(self) -> CoreInterface:

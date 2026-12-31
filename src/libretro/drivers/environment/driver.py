@@ -18,6 +18,7 @@ from libretro.api import (
     retro_audio_callback,
     retro_audio_sample_float_callback,
     retro_av_enable_flags,
+    retro_calendar_time_interface,
     retro_camera_callback,
     retro_controller_info,
     retro_core_option_definition,
@@ -476,6 +477,11 @@ class EnvironmentDriver(Protocol):
         return False
 
     def _get_video_views_status(self, status: TypedPointer[c_uint]) -> bool:
+        return False
+
+    def _get_calendar_time_interface(
+        self, interface: TypedPointer[retro_calendar_time_interface]
+    ) -> bool:
         return False
 
     # ruff: enable[ARG002]
