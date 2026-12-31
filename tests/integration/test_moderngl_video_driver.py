@@ -123,6 +123,62 @@ with Session(hw_geometry_test, None, video=video) as session:
     session.run()
 """
 
+# A script with an off-screen session and then two in windows,
+# so the first window's driver is still around during the second's.
+_SESSIONS_IN_WINDOWS = """\
+import ctypes
+import gc
+import sys
+import warnings
+
+import pyglet
+
+from libretro import ModernGlVideoDriver, Session
+from libretro.samples.custom import hw_geometry_test
+
+RED, GREEN, BLUE, WHITE = (
+    bytes((*colour, 255))
+    for colour in ((255, 0, 0), (0, 255, 0), (0, 0, 255), (255, 255, 255))
+)
+
+# Session only warns if it can't tear a driver down
+warnings.filterwarnings("error", message="Couldn't")
+
+
+def run(window):
+    video = ModernGlVideoDriver(window=window)
+    with Session(hw_geometry_test, None, video=video) as session:
+        for index in range(8):  # Every size, on both the hardware and software paths
+            session.run()
+            shot = video.screenshot()
+            columns, rows = shot.width // 2, shot.height // 2
+            expected = (BLUE * columns + WHITE * columns) * rows
+            expected += (RED * columns + GREEN * columns) * rows
+            assert bytes(shot.data) == expected, f"{window}: frame #{index} is wrong"
+    return video
+
+
+def repaint_windows():
+    # An unanswered WM_PAINT for one window used to hang the next one
+    if sys.platform == "win32":
+        for window in pyglet.app.windows:
+            ctypes.windll.user32.RedrawWindow(window._hwnd, None, None, 0x81)
+
+
+run(None)
+first = run("pyglet")
+assert len(pyglet.app.windows) == 1, "Reinitializing should close the old window"
+repaint_windows()
+second = run("pyglet")
+assert len(pyglet.app.windows) == 2
+
+first.cycle = first  # So that the garbage collector releases it
+del first
+gc.collect()
+assert len(pyglet.app.windows) == 1, "Releasing a driver should close its window"
+# The second driver is left for Python to release as it shuts down
+"""
+
 
 def _pixel_at(pixels: memoryview[int], width: int, x: int, y: int, /) -> tuple[int, int, int]:
     """Return the RGB triple at ``(x, y)`` of a four-component, top-down frame."""
@@ -569,6 +625,23 @@ def test_a_driver_alive_at_exit_is_released_quietly(load_core: SampleCoreLoader)
     load_core("custom", "hw_geometry_test")  # Skips if the script couldn't load it either
     result = subprocess.run(
         [sys.executable, "-c", _KEEP_A_DRIVER_UNTIL_EXIT], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
+    assert "Exception ignored" not in result.stderr, result.stderr
+
+
+def test_sessions_in_windows(load_core: SampleCoreLoader) -> None:
+    """
+    Window-backed drivers can be used one after another in a process.
+
+    Regression test: windows were never closed, which hung the next one on Windows;
+    screenshots read the back buffer after the swap;
+    and tearing down a window after any other driver had run failed.
+    """
+    pytest.importorskip("moderngl_window")
+    load_core("custom", "hw_geometry_test")  # Skips if the script couldn't load it either
+    result = subprocess.run(
+        [sys.executable, "-c", _SESSIONS_IN_WINDOWS], capture_output=True, text=True, timeout=60
     )
     assert result.returncode == 0, result.stderr
     assert "Exception ignored" not in result.stderr, result.stderr

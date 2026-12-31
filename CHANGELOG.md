@@ -23,6 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT`
   a context of its own, which shares objects with the driver's.
   It used to fail with "cannot detect OpenGL context".
+- A `ModernGlVideoDriver` with a window now closes its windows.
+  A second one used to hang on Windows,
+  and could fail to tear down after another driver had run.
+- `ModernGlVideoDriver.screenshot` no longer returns black or garbage with a window.
 
 ## [0.18.0] - 2026-12-31
 

@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from functools import cache, partial
 from importlib import resources
 from sys import modules
-from typing import TYPE_CHECKING, cast, override
+from typing import TYPE_CHECKING, Any, cast, override
 
 import moderngl
 from OpenGL import GL
@@ -143,6 +143,14 @@ _SCREENSHOT_COMPONENTS = 4
 """Components per pixel read back by :meth:`.ModernGlVideoDriver.screenshot`."""
 
 _DEFAULT_WINDOW_IMPL = "pyglet"
+
+_open_windows: set[BaseWindow] = set()
+"""
+Keeps each window reachable until its driver closes it.
+
+A window collected along with its driver can't be closed,
+as Python clears pyglet's weak reference to it first.
+"""
 
 _MVP_UPRIGHT = array("f", [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
 """Draws the bound texture as it stands, for one whose first row is its bottom row."""
@@ -457,6 +465,45 @@ def _activate_context(window: BaseWindow) -> None:
     moderngl_window.activate_context(window)
 
 
+def _stop_queuing_events(window: BaseWindow) -> None:
+    """
+    Have a pyglet window handle its events as soon as they arrive.
+
+    pyglet on Windows otherwise queues them until that window is pumped,
+    which leaves its ``WM_PAINT`` unanswered,
+    so pumping another window loops forever.
+    A window left open by an earlier session is never pumped again.
+
+    :param window: The window, which is left alone if it isn't pyglet's.
+    """
+    if window.name == "pyglet":
+        # pyglet has no public way to do this; its own event loop does the same
+        cast(Any, window)._window._enable_event_queue = False
+
+
+def _close_window(window: BaseWindow, bind: Callable[[], object]) -> None:
+    """
+    Close a window, which destroys its context.
+
+    :param window: The window.
+    :param bind: Makes the window's context current.
+    """
+    if window.name == "pyglet":
+        pyglet_window = cast(Any, window)._window
+        # The user may have closed it already, with its close button or Esc
+        if pyglet_window.context is not None:
+            # pyglet would otherwise delete its own objects once Python collects the window,
+            # from whichever context is current by then
+            bind()
+            pyglet_window.switch_to()
+            pyglet_window._default_program.delete()
+            pyglet_window.ubo.buffer.delete()
+
+    window.close()
+    window.destroy()  # pyglet's does nothing, but other backends free more here
+    _open_windows.discard(window)
+
+
 def _warn_unhandled_gl_errors():
     # Should be called as soon as possible after entering Python from the core;
     # unhandled OpenGL errors from the core must not hamper the frontend.
@@ -690,6 +737,27 @@ class ModernGlVideoDriver(
             self._shader_program.release()
             self._shader_program = None
 
+    def __destroy_context(self, context: Context) -> None:
+        """
+        Destroy the driver's context, along with its window if it has one.
+
+        The window owns its context.
+        Releasing that through moderngl would delete it on Windows without the window knowing,
+        which breaks the next window.
+
+        :param context: The driver's context.
+        """
+        if self._window is None:
+            context.release()
+            return
+
+        # Closing imports modules, which fails once Python is shutting down,
+        # and the operating system is about to free the window anyway
+        if not sys.is_finalizing():
+            _close_window(self._window, self._bind_driver)
+
+        self._window = None
+
     def __release_core_context(self) -> None:
         """Destroy the core's own context, if it has one, then make the driver's current."""
         if self._core_context is None:
@@ -742,7 +810,7 @@ class ModernGlVideoDriver(
             self.__release_objects()
         finally:
             # Usually leaves no context current, too
-            context.release()
+            self.__destroy_context(context)
             self._context = None
             if previous is not None and previous not in ours:
                 restore_previous()
@@ -945,12 +1013,7 @@ class ModernGlVideoDriver(
 
             # Destroy the OpenGL context and create a new one
             self.__release_objects()
-
-            if self._window:
-                self._window.destroy()
-                self._window = None
-
-            self._context.release()
+            self.__destroy_context(self._context)
             self._context = None
 
         # Loading these imports modules, which fails once Python is shutting down,
@@ -998,6 +1061,10 @@ class ModernGlVideoDriver(
                 self._context = create_context(standalone=True)
             case HardwareContext.OPENGL | HardwareContext.OPENGL_CORE, None:
                 self._context = create_context(require=self.__required_version(), standalone=True)
+
+        if self._window:
+            _open_windows.add(self._window)
+            _stop_queuing_events(self._window)
 
         self._bind_driver = _capture_context()
         _enable_debug_output(self._context)
@@ -1178,14 +1245,11 @@ class ModernGlVideoDriver(
         with self.__driver_context():
             self._context.clear_errors()
             with self._context.debug_scope("libretro.ModernGlVideoDriver.screenshot"):
-                if self._window:
-                    frame = self._window.fbo.read(self._last_size, _SCREENSHOT_COMPONENTS)
-                else:
-                    if not self._fbo:
-                        return None
+                if not self._fbo:
+                    return None
 
-                    frame = self._fbo.read(self._last_size, _SCREENSHOT_COMPONENTS)
-
+                # Not the window's back buffer, which is undefined after a swap
+                frame = self._fbo.read(self._last_size, _SCREENSHOT_COMPONENTS)
                 self._context.clear_errors()
 
         if frame is None:
