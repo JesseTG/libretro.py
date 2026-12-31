@@ -1,5 +1,5 @@
 """
-Integration tests for :class:`.ModernGlVideoDriver`, driven by ``hw_geometry_test``.
+Integration tests for :class:`.ModernGlVideoDriver`, mostly driven by ``hw_geometry_test``.
 
 That core declares a maximum geometry eight times its base size on both axes,
 resizes its output as it runs, and presents its frames through the hardware path
@@ -36,7 +36,12 @@ from libretro.api.video import (
     retro_hw_context_reset_t,
     retro_hw_render_callback,
 )
-from libretro.drivers import ArrayVideoDriver, FrameBufferSpecial, Screenshot
+from libretro.drivers import (
+    ArrayVideoDriver,
+    FrameBufferSpecial,
+    MultiVideoDriver,
+    Screenshot,
+)
 from libretro.session import Session
 
 from .conftest import SampleCoreLoader
@@ -47,15 +52,23 @@ if TYPE_CHECKING:
     from libretro.core import Core
     from libretro.drivers.video.opengl.moderngl import ModernGlVideoDriver
 
-    # PyOpenGL ships no type stubs
     def get_current_context() -> int | None: ...
+
+    # PyOpenGL ships no type stubs
+    def is_culling_faces() -> bool: ...
 else:
     # Skip this whole module unless the libretro.py[opengl] extra is installed.
     moderngl = pytest.importorskip("moderngl")
-    ModernGlVideoDriver = pytest.importorskip(
-        "libretro.drivers.video.opengl.moderngl"
-    ).ModernGlVideoDriver
-    get_current_context = pytest.importorskip("OpenGL.platform").PLATFORM.GetCurrentContext
+    driver_module = pytest.importorskip("libretro.drivers.video.opengl.moderngl")
+    ModernGlVideoDriver = driver_module.ModernGlVideoDriver
+    # Not PyOpenGL's, which asks EGL on Wayland and so sees none of these contexts
+    get_current_context = driver_module._current_context
+    GL = pytest.importorskip("OpenGL.GL")
+
+    def is_culling_faces():
+        """Return whether the current context has face culling on."""
+        return bool(GL.glIsEnabled(GL.GL_CULL_FACE))
+
 
 pytestmark = pytest.mark.opengl
 
@@ -399,7 +412,77 @@ def test_hardware_frames_pass_through_the_shader_in_their_entirety(
         )
 
 
-def test_collecting_one_driver_leaves_another_working(load_core: SampleCoreLoader) -> None:
+@pytest.mark.parametrize("video_class", [ModernGlVideoDriver, MultiVideoDriver])
+def test_a_shared_context_keeps_the_cores_state_from_the_driver(
+    load_core: SampleCoreLoader, video_class: type[ModernGlVideoDriver | MultiVideoDriver]
+) -> None:
+    """
+    A core that asks for a shared context gets one of its own, and draws with it.
+
+    ``hw_shared_context_test`` leaves on state that would blank the driver's frames,
+    and fills its own with red if the driver turns any of that state off.
+    """
+    core = load_core("custom", "hw_shared_context_test")
+    with Session(core, None, video=video_class()) as session:
+        for index in range(4):
+            if index == 2:
+                session.video.reinit()
+
+            session.run()
+            screenshot = session.video.screenshot()
+            assert screenshot is not None
+            pixels = bytes(screenshot.data)
+            assert pixels == bytes((0, 255, 0, 255)) * (screenshot.width * screenshot.height), (
+                f"Frame #{index} isn't all green; it begins with {tuple(pixels[:4])}"
+            )
+
+
+def test_a_shared_context_is_left_current_between_frames(load_core: SampleCoreLoader) -> None:
+    """The core's state stays in its context, which is current whenever the driver isn't."""
+    video = ModernGlVideoDriver()
+    with Session(load_core("custom", "hw_shared_context_test"), None, video=video) as session:
+        session.run()
+        video.screenshot()
+
+        assert is_culling_faces()
+        assert video.context is not None
+        with video.context:
+            assert not is_culling_faces()
+
+
+@pytest.mark.parametrize("context_type", [HardwareContext.OPENGL, HardwareContext.OPENGL_CORE])
+@pytest.mark.parametrize("shared", [False, True])
+def test_the_callbacks_run_in_the_cores_context(
+    load_core: SampleCoreLoader, context_type: HardwareContext, shared: bool
+) -> None:
+    contexts: list[int | None] = []
+    callback = retro_hw_context_reset_t(lambda: contexts.append(get_current_context()))
+    video = ModernGlVideoDriver()
+    with Session(load_core("custom", "video_query_test"), None, video=video):
+        video.shared_context = shared
+        video.set_context(
+            retro_hw_render_callback(
+                context_type=context_type,
+                context_reset=callback,
+                context_destroy=callback,
+                version_major=3,
+                version_minor=3,
+            )
+        )
+        video.reinit()
+        assert video.context is not None
+        with video.context:
+            drivers_context = get_current_context()
+
+    reset, destroy = contexts
+    assert reset == destroy
+    assert (reset != drivers_context) == shared
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_collecting_one_driver_leaves_another_working(
+    load_core: SampleCoreLoader, shared: bool
+) -> None:
     """
     Garbage-collecting a driver doesn't disturb another one mid-session.
 
@@ -414,6 +497,14 @@ def test_collecting_one_driver_leaves_another_working(load_core: SampleCoreLoade
     # so the collector can't free it before the second driver's session starts.
     garbage = [ModernGlVideoDriver()]
     _capture(core, garbage[0])
+    # The session released the core's context, so give the driver another
+    garbage[0].shared_context = shared
+    garbage[0].set_context(
+        retro_hw_render_callback(
+            context_type=HardwareContext.OPENGL_CORE, version_major=3, version_minor=3
+        )
+    )
+    garbage[0].reinit()
     collected = weakref.ref(garbage[0])
 
     def collect() -> None:
@@ -423,7 +514,9 @@ def test_collecting_one_driver_leaves_another_working(load_core: SampleCoreLoade
         assert collected() is None, "Expected the first driver to be collected"
         assert get_current_context() == context, "Collecting a driver changed the current context"
 
-    for frame in _capture(core, ModernGlVideoDriver(), after_first_frame=collect):
+    other = ModernGlVideoDriver()
+    other.shared_context = shared
+    for frame in _capture(core, other, after_first_frame=collect):
         quarter = frame.pixels // 4
         census = {colour: frame.count(colour) for colour in _QUADRANTS}
         assert census == dict.fromkeys(_QUADRANTS, quarter), (

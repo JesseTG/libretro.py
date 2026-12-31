@@ -71,10 +71,14 @@ add_custom_core(NAME audio_query_test)
 add_custom_core(NAME language_test)
 add_custom_core(NAME game_info_ext_test)
 add_custom_core(NAME jit_capable_test)
-add_custom_core(NAME hw_shared_context_test)
 
 # --- Hardware-rendering cores -------------------------------------------
 #
+# Asks for a shared context, and leaves on state that would spoil a
+# frontend's drawing if the two shared one context.
+
+add_custom_core(NAME hw_shared_context_test)
+
 # Declares a maximum geometry 8x its base on both axes and resizes its
 # output as it runs, so a frontend's OpenGL driver has to sample only the
 # part of its render texture that the core drew, and follow the frame size

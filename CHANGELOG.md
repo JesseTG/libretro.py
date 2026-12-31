@@ -10,6 +10,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > breaking changes may be introduced
 > at any time without warning.
 
+## [Unreleased]
+
+### Changed
+
+- The `hw_shared_context_test` sample core now draws with OpenGL,
+  and checks that the frontend leaves its context alone.
+
+### Fixed
+
+- `ModernGlVideoDriver` now gives a core that calls
+  `RETRO_ENVIRONMENT_SET_HW_SHARED_CONTEXT`
+  a context of its own, which shares objects with the driver's.
+  It used to fail with "cannot detect OpenGL context".
+
 ## [0.18.0] - 2026-12-31
 
 ### Added

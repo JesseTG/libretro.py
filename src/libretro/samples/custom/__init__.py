@@ -45,8 +45,8 @@ _NAMES = (
     "language_test",
     "game_info_ext_test",
     "jit_capable_test",
-    "hw_shared_context_test",
     # Hardware-rendering cores
+    "hw_shared_context_test",
     "hw_geometry_test",
 )
 

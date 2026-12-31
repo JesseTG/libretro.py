@@ -19,10 +19,12 @@ import struct
 import sys
 import warnings
 from array import array
-from collections.abc import Callable, Iterable, Iterator, Sequence, Set
+from collections.abc import Callable, Generator, Iterable, Iterator, Sequence, Set
+from contextlib import contextmanager
 from copy import deepcopy
 from ctypes.util import find_library
-from functools import cache
+from dataclasses import dataclass
+from functools import cache, partial
 from importlib import resources
 from sys import modules
 from typing import TYPE_CHECKING, cast, override
@@ -150,6 +152,14 @@ _MVP_FLIPPED = array("f", [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
 
 GL_RGBA = 0x1908
 
+# From GL/glx.h and GL/glxext.h
+_GLX_SCREEN = 0x800C
+_GLX_FBCONFIG_ID = 0x8013
+_GLX_CONTEXT_MAJOR_VERSION_ARB = 0x2091
+_GLX_CONTEXT_MINOR_VERSION_ARB = 0x2092
+_GLX_CONTEXT_PROFILE_MASK_ARB = 0x9126
+_GLX_CONTEXT_CORE_PROFILE_BIT_ARB = 0x1
+
 
 def _get_gl_error() -> int:
     try:
@@ -181,6 +191,230 @@ def _current_context_function() -> Callable[[], int | None]:
 def _current_context() -> int | None:
     """Return the calling thread's current OpenGL context as an opaque handle, or :obj:`None`."""
     return _current_context_function()()
+
+
+@cache
+def _capture_context_function() -> Callable[[], Callable[[], object]]:
+    """
+    Load the function behind :func:`_capture_context`.
+
+    moderngl can't make a window's context current again,
+    so this goes to the window system.
+    """
+    current_context = _current_context_function()
+
+    if sys.platform == "win32":
+        opengl32 = ctypes.WinDLL("opengl32")
+        current_dc = opengl32.wglGetCurrentDC
+        current_dc.restype = ctypes.c_void_p
+        make_current = opengl32.wglMakeCurrent
+        make_current.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+        return lambda: partial(make_current, current_dc(), current_context())
+
+    if sys.platform == "darwin":
+        set_context = ctypes.CDLL(find_library("OpenGL")).CGLSetCurrentContext
+        set_context.argtypes = (ctypes.c_void_p,)
+        return lambda: partial(set_context, current_context())
+
+    libgl = ctypes.CDLL(find_library("GL"))
+    current_display = libgl.glXGetCurrentDisplay
+    current_display.restype = ctypes.c_void_p
+    current_drawable = libgl.glXGetCurrentDrawable
+    current_drawable.restype = ctypes.c_ulong
+    make_current = libgl.glXMakeCurrent
+    make_current.argtypes = (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p)
+
+    def capture() -> Callable[[], object]:
+        display = current_display()
+        if display is None:  # glXMakeCurrent needs one, even to make no context current
+            return lambda: None
+
+        return partial(make_current, display, current_drawable(), current_context())
+
+    return capture
+
+
+def _capture_context() -> Callable[[], object]:
+    """Return a function that makes the calling thread's current OpenGL context current again."""
+    return _capture_context_function()()
+
+
+@dataclass(frozen=True)
+class _CoreContext:
+    """The context of a core that asked for a shared one."""
+
+    context: Context
+    bind: Callable[[], object]
+    """Makes the context current."""
+
+    destroy: Callable[[], object]
+    """Destroys the context, which may leave no context current."""
+
+    handle: int | None
+    """What :func:`_current_context` returns while the context is current."""
+
+
+def _create_glx_context(require: int) -> Callable[[], None]:
+    """
+    Create a GLX context that shares objects with the current one, and make it current.
+
+    It has the current context's framebuffer configuration,
+    so it works with the current drawable, which may be a window.
+
+    :param require: The OpenGL version to ask for, such as 330 for 3.3.
+    :return: A function that destroys the new context.
+    :raises RuntimeError: If GLX can't create the context.
+    """
+    libgl = ctypes.CDLL(find_library("GL"))
+    x_free = ctypes.CDLL(find_library("X11")).XFree
+    x_free.argtypes = (ctypes.c_void_p,)
+    int_pointer = ctypes.POINTER(ctypes.c_int)
+    libgl.glXGetCurrentDisplay.restype = ctypes.c_void_p
+    libgl.glXGetCurrentDrawable.restype = ctypes.c_ulong
+    libgl.glXGetCurrentContext.restype = ctypes.c_void_p
+    libgl.glXQueryContext.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int, int_pointer)
+    libgl.glXGetFBConfigs.argtypes = (ctypes.c_void_p, ctypes.c_int, int_pointer)
+    libgl.glXGetFBConfigs.restype = ctypes.POINTER(ctypes.c_void_p)
+    libgl.glXGetFBConfigAttrib.argtypes = (
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_int,
+        int_pointer,
+    )
+    libgl.glXGetProcAddress.argtypes = (ctypes.c_char_p,)
+    libgl.glXGetProcAddress.restype = ctypes.c_void_p
+    libgl.glXMakeCurrent.argtypes = (ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p)
+    libgl.glXDestroyContext.argtypes = (ctypes.c_void_p, ctypes.c_void_p)
+
+    display = libgl.glXGetCurrentDisplay()
+    current = libgl.glXGetCurrentContext()
+    if current is None:
+        raise RuntimeError("Couldn't create a shared OpenGL context without a GLX context")
+
+    screen, config_id, count = ctypes.c_int(), ctypes.c_int(), ctypes.c_int()
+    libgl.glXQueryContext(display, current, _GLX_SCREEN, ctypes.byref(screen))
+    libgl.glXQueryContext(display, current, _GLX_FBCONFIG_ID, ctypes.byref(config_id))
+
+    # Not glXChooseFBConfig, which leaves out any that windows can't use,
+    # such as the one that glcontext picks for a standalone context on llvmpipe
+    configs = libgl.glXGetFBConfigs(display, screen, ctypes.byref(count))
+    configs_by_id: dict[int, int] = {}
+    value = ctypes.c_int()
+    for config in configs[: count.value]:
+        libgl.glXGetFBConfigAttrib(display, config, _GLX_FBCONFIG_ID, ctypes.byref(value))
+        configs_by_id[value.value] = config
+
+    x_free(configs)  # The array only, not the configurations in it
+    config = configs_by_id.get(config_id.value)
+    if config is None:
+        raise RuntimeError("Couldn't find the framebuffer configuration of the OpenGL context")
+
+    create_context_attribs = ctypes.CFUNCTYPE(
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_int,
+        int_pointer,
+    )(libgl.glXGetProcAddress(b"glXCreateContextAttribsARB"))
+    # The attributes that glcontext asks for
+    attributes = (ctypes.c_int * 7)(
+        _GLX_CONTEXT_PROFILE_MASK_ARB,
+        _GLX_CONTEXT_CORE_PROFILE_BIT_ARB,
+        _GLX_CONTEXT_MAJOR_VERSION_ARB,
+        require // 100,
+        _GLX_CONTEXT_MINOR_VERSION_ARB,
+        require // 10 % 10,
+    )
+    context = create_context_attribs(display, config, current, True, attributes)
+    if context is None:
+        raise RuntimeError("Couldn't create a shared OpenGL context with GLX")
+
+    libgl.glXMakeCurrent(display, libgl.glXGetCurrentDrawable(), context)
+
+    def destroy() -> None:
+        libgl.glXMakeCurrent(display, 0, None)
+        libgl.glXDestroyContext(display, context)
+
+    return destroy
+
+
+def _create_cgl_context() -> Callable[[], None]:
+    """
+    Create a CGL context that shares objects with the current one, and make it current.
+
+    :return: A function that destroys the new context.
+    :raises RuntimeError: If CGL can't create the context.
+    """
+    cgl = ctypes.CDLL(find_library("OpenGL"))
+    cgl.CGLGetPixelFormat.argtypes = (ctypes.c_void_p,)
+    cgl.CGLGetPixelFormat.restype = ctypes.c_void_p
+    cgl.CGLCreateContext.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    cgl.CGLSetCurrentContext.argtypes = (ctypes.c_void_p,)
+    cgl.CGLDestroyContext.argtypes = (ctypes.c_void_p,)
+
+    current = _current_context()
+    context = ctypes.c_void_p()
+    if error := cgl.CGLCreateContext(
+        cgl.CGLGetPixelFormat(current), current, ctypes.byref(context)
+    ):
+        raise RuntimeError(f"Couldn't create a shared OpenGL context (CGL error {error})")
+
+    cgl.CGLSetCurrentContext(context)
+
+    def destroy() -> None:
+        cgl.CGLSetCurrentContext(None)
+        cgl.CGLDestroyContext(context)
+
+    return destroy
+
+
+def _create_core_context(require: int) -> _CoreContext:
+    """
+    Create a context that shares objects with the current one, and make it current.
+
+    :param require: The OpenGL version to ask for, such as 330 for 3.3.
+    :return: The new context.
+    :raises RuntimeError: If the platform can't create the context.
+    """
+    if sys.platform == "win32":
+        context = create_context(require=require, standalone=True, share=True)
+        # release() would also release the DC that the context borrowed,
+        # after which a window's context can't be made current again
+        delete_context = ctypes.WinDLL("opengl32").wglDeleteContext
+        delete_context.argtypes = (ctypes.c_void_p,)
+        destroy = partial(delete_context, _current_context())
+    else:
+        # glcontext can't share contexts on macOS,
+        # and the ones it shares on X11 don't work with windows
+        destroy_native = (
+            _create_cgl_context() if sys.platform == "darwin" else _create_glx_context(require)
+        )
+        context = create_context(require=require)  # Wraps the current context without owning it
+
+        def destroy() -> None:
+            context.release()
+            destroy_native()
+
+    return _CoreContext(context, _capture_context(), destroy, _current_context())
+
+
+def _enable_debug_output(context: Context) -> None:
+    """
+    Have the current context report OpenGL debug messages as they happen.
+
+    :param context: The moderngl wrapper of the current context.
+    """
+    context.clear_errors()
+    if context.version_code >= 430:
+        context.enable_direct(cast(int, GL.GL_DEBUG_OUTPUT))
+        context.enable_direct(cast(int, GL.GL_DEBUG_OUTPUT_SYNCHRONOUS))
+    elif "GL_KHR_debug" in context.extensions and GL.glPushDebugGroupKHR:
+        context.enable_direct(cast(int, GL.GL_DEBUG_OUTPUT_KHR))
+        context.enable_direct(cast(int, GL.GL_DEBUG_OUTPUT_SYNCHRONOUS_KHR))
+        # TODO: Contribute this stuff to moderngl
+
+    context.clear_errors()
 
 
 def _extract_gl_errors() -> Iterator[int]:
@@ -241,6 +475,13 @@ class ModernGlVideoDriver(
 
     It accepts views but shows the packed frame.
     It can't create shared contexts for the core's own threads yet.
+
+    A core that calls :attr:`.EnvironmentCall.SET_HW_SHARED_CONTEXT`
+    renders with a context of its own,
+    which shares textures and other objects with the driver's,
+    so the OpenGL state that the core changes doesn't reach the driver's context.
+    The core's context is the current one,
+    except while the driver presents or reads back a frame.
     """
 
     # TODO: Implement SoftwareMappedVideoDriver by mapping the OpenGL texture
@@ -352,6 +593,8 @@ class ModernGlVideoDriver(
         self._system_av_info: retro_system_av_info | None = None
         self._shared = False
         self._context: Context | None = None
+        self._bind_driver: Callable[[], object] = lambda: None
+        self._core_context: _CoreContext | None = None
         self._shader_program: moderngl.Program | None = None
         self._vao: VertexArray | None = None
         self._vbo: Buffer | None = None
@@ -447,12 +690,41 @@ class ModernGlVideoDriver(
             self._shader_program.release()
             self._shader_program = None
 
+    def __release_core_context(self) -> None:
+        """Destroy the core's own context, if it has one, then make the driver's current."""
+        if self._core_context is None:
+            return
+
+        self._core_context.destroy()
+        self._core_context = None
+        self._hw_render_fbo = None  # Gone with its context, as contexts don't share framebuffers
+        self._bind_driver()
+
+    @contextmanager
+    def __driver_context(self) -> Generator[None]:
+        """
+        Make the driver's context current, then the core's own again.
+
+        Does nothing if the core renders with the driver's context.
+        """
+        core = self._core_context
+        if core is None:
+            yield
+            return
+
+        GL.glFlush()  # So the driver's context sees what the core drew
+        self._bind_driver()
+        try:
+            yield
+        finally:
+            core.bind()
+
     def __del__(self):
         """
-        Release this driver's OpenGL objects and context.
+        Release this driver's OpenGL objects and contexts.
 
         Whichever context was current beforehand is current again afterward,
-        unless it was this driver's.
+        unless it was one of this driver's.
         """
         # Unset if __init__ raised early, but then there's nothing to release
         context: Context | None = getattr(self, "_context", None)
@@ -460,12 +732,11 @@ class ModernGlVideoDriver(
             return
 
         previous = _current_context()
-        # Like `with context:`, but exits after release(),
-        # which replaces the mglo that Context.__exit__ needs
-        context_impl = context.mglo
-        context_impl.__enter__()
-        ours = _current_context()
+        restore_previous = _capture_context()
+        self._bind_driver()
+        ours = (_current_context(), self._core_context and self._core_context.handle)
         try:
+            self.__release_core_context()
             # Release deletes each object from the current context,
             # whether or not that's the context that owns it
             self.__release_objects()
@@ -473,9 +744,8 @@ class ModernGlVideoDriver(
             # Usually leaves no context current, too
             context.release()
             self._context = None
-            if previous is not None and previous != ours:
-                # Makes the context that __enter__ saved current again
-                context_impl.__exit__(None, None, None)
+            if previous is not None and previous not in ours:
+                restore_previous()
 
     @override
     def _check_context(self, callback: retro_hw_render_callback) -> None:
@@ -518,6 +788,7 @@ class ModernGlVideoDriver(
         """
         The :class:`moderngl.Context` this driver renders with,
         or :obj:`None` if :meth:`reinit` hasn't created one yet.
+        A core with a shared context renders with another one.
 
         Check its :attr:`~moderngl.Context.version_code`
         to see which OpenGL version the platform actually provided.
@@ -556,7 +827,10 @@ class ModernGlVideoDriver(
 
         _warn_unhandled_gl_errors()
 
-        with self._context.debug_scope("libretro.ModernGlVideoDriver.refresh"):
+        with (
+            self.__driver_context(),
+            self._context.debug_scope("libretro.ModernGlVideoDriver.refresh"),
+        ):
             match data:
                 case FrameBufferSpecial.DUPE:
                     # Do nothing, we're re-rendering the previous frame
@@ -667,6 +941,7 @@ class ModernGlVideoDriver(
         if self._context:
             self._context.clear_errors()
             self.destroy_hw_context()
+            self.__release_core_context()
 
             # Destroy the OpenGL context and create a new one
             self.__release_objects()
@@ -678,9 +953,9 @@ class ModernGlVideoDriver(
             self._context.release()
             self._context = None
 
-        # Loading it imports modules, which fails once Python is shutting down,
-        # and __del__ may first need it then
-        _current_context_function()
+        # Loading these imports modules, which fails once Python is shutting down,
+        # and __del__ may first need them then
+        _capture_context_function()
 
         geometry = self._system_av_info.geometry
 
@@ -721,23 +996,11 @@ class ModernGlVideoDriver(
                 # Create a default context with OpenGL 3.3 core profile;
                 # do not expose it to the core, only use it for software rendering
                 self._context = create_context(standalone=True)
-            case HardwareContext.OPENGL, None:
-                self._context = create_context(require=210, standalone=True, share=self._shared)
-            case HardwareContext.OPENGL_CORE, None:
-                major, minor = self.__core_gl_version()
-                ver = major * 100 + minor * 10
-                self._context = create_context(require=ver, standalone=True, share=self._shared)
+            case HardwareContext.OPENGL | HardwareContext.OPENGL_CORE, None:
+                self._context = create_context(require=self.__required_version(), standalone=True)
 
-        self._context.clear_errors()
-        if self._context.version_code >= 430:
-            self._context.enable_direct(cast(int, GL.GL_DEBUG_OUTPUT))
-            self._context.enable_direct(cast(int, GL.GL_DEBUG_OUTPUT_SYNCHRONOUS))
-        elif "GL_KHR_debug" in self._context.extensions and GL.glPushDebugGroupKHR:
-            self._context.enable_direct(cast(int, GL.GL_DEBUG_OUTPUT_KHR))
-            self._context.enable_direct(cast(int, GL.GL_DEBUG_OUTPUT_SYNCHRONOUS_KHR))
-            # TODO: Contribute this stuff to moderngl
-
-        self._context.clear_errors()
+        self._bind_driver = _capture_context()
+        _enable_debug_output(self._context)
         with self._context.debug_scope("libretro.ModernGlVideoDriver.reinit"):
             # Not gc_mode "auto", which releases objects as they're collected,
             # from whichever context is current
@@ -774,18 +1037,17 @@ class ModernGlVideoDriver(
             self._vbo.label = "libretro.py Screen VBO"
             self._vao.label = "libretro.py Screen VAO"
 
-            # TODO: Honor debug_context; enable debugging features if requested
-            if context_type != HardwareContext.NONE:
-                # If the core specifically wants to render with the OpenGL API...
-                self.__init_hw_render()
+        # Outside the debug group above, which has to end in the context it began in
+        # TODO: Honor debug_context; enable debugging features if requested
+        if context_type != HardwareContext.NONE:
+            # If the core specifically wants to render with the OpenGL API...
+            self.__init_hw_render()
 
-                # The core may set up its resources now
-                self._context.clear_errors()
-                with self._context.debug_scope(
-                    "libretro.ModernGlVideoDriver.reinit.context_reset"
-                ):
-                    self._reset_context()
-                    _warn_unhandled_gl_errors()
+            # The core may set up its resources now
+            self._context.clear_errors()
+            with self._context.debug_scope("libretro.ModernGlVideoDriver.reinit.context_reset"):
+                self._reset_context()
+                _warn_unhandled_gl_errors()
 
     def __core_gl_version(self) -> tuple[int, int]:
         """
@@ -798,6 +1060,14 @@ class ModernGlVideoDriver(
             return self._gl_version
 
         return (self._callback.version_major, self._callback.version_minor)
+
+    def __required_version(self) -> int:
+        """Return the version to create a context with for the core's request, such as 330."""
+        if self._callback.context_type == HardwareContext.OPENGL:
+            return 210
+
+        major, minor = self.__core_gl_version()
+        return major * 100 + minor * 10
 
     @property
     @override
@@ -905,44 +1175,46 @@ class ModernGlVideoDriver(
         if not self._last_size:
             return None
 
-        self._context.clear_errors()
-        with self._context.debug_scope("libretro.ModernGlVideoDriver.screenshot"):
-            if self._window:
-                frame = self._window.fbo.read(self._last_size, _SCREENSHOT_COMPONENTS)
-            else:
-                if not self._fbo:
-                    return None
-
-                frame = self._fbo.read(self._last_size, _SCREENSHOT_COMPONENTS)
-
+        with self.__driver_context():
             self._context.clear_errors()
-            if frame is None:
-                return None
+            with self._context.debug_scope("libretro.ModernGlVideoDriver.screenshot"):
+                if self._window:
+                    frame = self._window.fbo.read(self._last_size, _SCREENSHOT_COMPONENTS)
+                else:
+                    if not self._fbo:
+                        return None
 
-            # Whichever way up the core renders, the framebuffer just read from
-            # holds the frame the right way up: refresh() turns each frame over
-            # as it draws it, if that's what the frame needs.
-            # OpenGL hands back its rows bottom-first, though, and a screenshot runs
-            # top-down like a software frame, so the rows are reversed unconditionally.
-            bytes_per_row = self._last_size[0] * _SCREENSHOT_COMPONENTS
-            reversed_frame = array("B", frame)
-            reversed_frame_view = memoryview(reversed_frame)
-            frame_view = memoryview(frame)
-            frame_len = len(frame)
-            for i in range(self._last_size[1]):
-                # For each row...
-                start = i * bytes_per_row
-                end = start + bytes_per_row
-                reversed_frame_view[start:end] = frame_view[frame_len - end : frame_len - start]
-                # ...copy row number (height - i) to row i
+                    frame = self._fbo.read(self._last_size, _SCREENSHOT_COMPONENTS)
 
-            return Screenshot(
-                memoryview(reversed_frame_view),
-                self._last_size[0],
-                self._last_size[1],
-                self._rotation,
-                self._pixel_format,
-            )
+                self._context.clear_errors()
+
+        if frame is None:
+            return None
+
+        # Whichever way up the core renders, the framebuffer just read from
+        # holds the frame the right way up: refresh() turns each frame over
+        # as it draws it, if that's what the frame needs.
+        # OpenGL hands back its rows bottom-first, though, and a screenshot runs
+        # top-down like a software frame, so the rows are reversed unconditionally.
+        bytes_per_row = self._last_size[0] * _SCREENSHOT_COMPONENTS
+        reversed_frame = array("B", frame)
+        reversed_frame_view = memoryview(reversed_frame)
+        frame_view = memoryview(frame)
+        frame_len = len(frame)
+        for i in range(self._last_size[1]):
+            # For each row...
+            start = i * bytes_per_row
+            end = start + bytes_per_row
+            reversed_frame_view[start:end] = frame_view[frame_len - end : frame_len - start]
+            # ...copy row number (height - i) to row i
+
+        return Screenshot(
+            memoryview(reversed_frame_view),
+            self._last_size[0],
+            self._last_size[1],
+            self._rotation,
+            self._pixel_format,
+        )
 
     @property
     @override
@@ -1017,6 +1289,9 @@ class ModernGlVideoDriver(
     @override
     def destroy_hw_context(self) -> None:
         if self._context and self._live_callback:
+            if self._core_context:
+                self._core_context.bind()
+
             with self._context.debug_scope("libretro.ModernGlVideoDriver.destroy_hw_context"):
                 super().destroy_hw_context()
                 _warn_unhandled_gl_errors()
@@ -1105,6 +1380,12 @@ class ModernGlVideoDriver(
         self._context.clear_errors()
 
     def __init_hw_render(self):
+        """
+        Create the framebuffer that the core renders to,
+        and the core's own context if it asked for a shared one.
+
+        Leaves the context that the core renders with current.
+        """
         assert self._context is not None
         with self._context.debug_scope("libretro.ModernGlVideoDriver.__init_hw_render"):
             assert self._system_av_info is not None
@@ -1125,16 +1406,22 @@ class ModernGlVideoDriver(
                     )
                     # TODO: Implement stencil buffer support in moderngl
 
-            # Similar to glGenFramebuffers, glBindFramebuffer, and glFramebufferTexture2D
-            self._hw_render_fbo = self._context.framebuffer(
-                self._hw_render_color, self._hw_render_depth
-            )
-            self._hw_render_fbo.clear()
-
-            self._hw_render_fbo.label = "libretro.py Hardware Rendering FBO"
             self._hw_render_color.label = "libretro.py Hardware Rendering FBO Color Attachment"
             if self._hw_render_depth:
                 self._hw_render_depth.label = "libretro.py Hardware Rendering FBO Depth Attachment"
+
+        context = self._context
+        if self._shared:
+            self._core_context = _create_core_context(self.__required_version())
+            context = self._core_context.context
+            _enable_debug_output(context)
+
+        # Contexts don't share framebuffers, so this one is made in the core's
+        with context.debug_scope("libretro.ModernGlVideoDriver.__init_hw_render"):
+            # Similar to glGenFramebuffers, glBindFramebuffer, and glFramebufferTexture2D
+            self._hw_render_fbo = context.framebuffer(self._hw_render_color, self._hw_render_depth)
+            self._hw_render_fbo.clear()
+            self._hw_render_fbo.label = "libretro.py Hardware Rendering FBO"
 
     def __update_cpu_texture(self, data: memoryview[int], width: int, height: int, pitch: int):
         assert self._context is not None
