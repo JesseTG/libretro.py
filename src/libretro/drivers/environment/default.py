@@ -29,6 +29,7 @@ from libretro.api import (
     retro_device_power,
     retro_disk_control_callback,
     retro_disk_control_ext_callback,
+    retro_display_metadata,
     retro_exec_mem_alloc,
     retro_exec_mem_free,
     retro_fastforwarding_override,
@@ -37,6 +38,7 @@ from libretro.api import (
     retro_game_geometry,
     retro_game_info_ext,
     retro_get_proc_address_interface,
+    retro_hdr_metadata,
     retro_hw_context_type,
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface,
@@ -365,6 +367,12 @@ class DefaultEnvironmentDriver(DictEnvironmentDriver):
                 self._get_vfs_authorized_locations(
                     cast(data, TypedPointer[retro_vfs_authorized_locations])
                 )
+            ),
+            EnvironmentCall.GET_HDR_METADATA: lambda data: self._get_hdr_metadata(
+                cast(data, TypedPointer[retro_hdr_metadata])
+            ),
+            EnvironmentCall.GET_DISPLAY_METADATA: lambda data: self._get_display_metadata(
+                cast(data, TypedPointer[retro_display_metadata])
             ),
             EnvironmentCall.SET_VIDEO_VIEWS: lambda data: self._set_video_views(
                 cast(data, TypedPointer[retro_video_views])

@@ -8,17 +8,18 @@ Software-rendered :class:`.VideoDriver` that stores frames in an :class:`~array.
 """
 
 from array import array
-from collections.abc import Iterable, Set
+from collections.abc import Callable, Iterable, Set
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import override
 from warnings import warn
 
 from libretro.api.av import retro_game_geometry, retro_system_av_info
-from libretro.api.video import PixelFormat, Rotation
+from libretro.api.video import PixelFormat, Rotation, retro_display_metadata
 from libretro.error import UnsupportedEnvCall
 
-from .._utils import check_pixel_formats, to_xrgb8888
+from .._utils import check_pixel_formats, resolve_display_metadata, to_xrgb8888
+from ..display import DisplayMetadataMixin, default_display_metadata
 from ..driver import FrameBufferSpecial, Screenshot
 from ..views import VideoViewsMixin
 
@@ -30,7 +31,7 @@ class FramebufferDimensions:
     pitch: int
 
 
-class ArrayVideoDriver(VideoViewsMixin):
+class ArrayVideoDriver(DisplayMetadataMixin, VideoViewsMixin):
     """
     Video driver that stores frames in an :class:`~array.array`.
 
@@ -42,17 +43,31 @@ class ArrayVideoDriver(VideoViewsMixin):
     # TODO: Implement SoftwareMappedVideoDriver by returning a pointer to the internal frame buffer,
     # and reinitializing it if the size has changed
 
-    def __init__(self, *, pixel_formats: Iterable[PixelFormat] | None = None):
+    def __init__(
+        self,
+        *,
+        pixel_formats: Iterable[PixelFormat] | None = None,
+        display_metadata: retro_display_metadata
+        | Callable[[], retro_display_metadata]
+        | None = default_display_metadata,
+    ):
         """
         Initialize the video driver.
 
         :param pixel_formats: The pixel formats to accept from the core,
             or :obj:`None` for all of the standard-dynamic-range ones.
             Leave some out to test how a core copes without them.
-        :raises TypeError: If ``pixel_formats`` has anything but :class:`.PixelFormat` s.
+        :param display_metadata: What to report about the display,
+            or a function that returns it,
+            or :obj:`None` to refuse :attr:`.EnvironmentCall.GET_DISPLAY_METADATA`
+            and :attr:`.EnvironmentCall.GET_HDR_METADATA`.
+            See :class:`.DisplayMetadataMixin` for the fields that the driver fills in.
+        :raises TypeError: If ``pixel_formats`` has anything but :class:`.PixelFormat` s,
+            or if ``display_metadata`` isn't one of the above.
         :raises ValueError: If this driver can't draw one of the ``pixel_formats``.
         """
         super().__init__()
+        self.display_metadata = resolve_display_metadata(display_metadata)
         self._frame: array[int] | None = None
         self._pixel_format: PixelFormat = PixelFormat.RGB1555
         self._supported_pixel_formats = check_pixel_formats(pixel_formats)

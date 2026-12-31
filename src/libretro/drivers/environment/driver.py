@@ -30,6 +30,7 @@ from libretro.api import (
     retro_device_power,
     retro_disk_control_callback,
     retro_disk_control_ext_callback,
+    retro_display_metadata,
     retro_exec_mem_alloc,
     retro_exec_mem_free,
     retro_fastforwarding_override,
@@ -38,6 +39,7 @@ from libretro.api import (
     retro_game_geometry,
     retro_game_info_ext,
     retro_get_proc_address_interface,
+    retro_hdr_metadata,
     retro_hw_context_type,
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface,
@@ -471,6 +473,12 @@ class EnvironmentDriver(Protocol):
     def _get_vfs_authorized_locations(
         self, locations: TypedPointer[retro_vfs_authorized_locations]
     ) -> bool:
+        return False
+
+    def _get_hdr_metadata(self, metadata: TypedPointer[retro_hdr_metadata]) -> bool:
+        return False
+
+    def _get_display_metadata(self, metadata: TypedPointer[retro_display_metadata]) -> bool:
         return False
 
     def _set_video_views(self, views: TypedPointer[retro_video_views]) -> bool:

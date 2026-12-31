@@ -21,7 +21,9 @@ from libretro.api.video import (
     PixelFormat,
     Rotation,
     VideoViewsStatus,
+    retro_display_metadata,
     retro_framebuffer,
+    retro_hdr_metadata,
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface,
     retro_hw_render_interface,
@@ -33,6 +35,7 @@ from libretro.error import UnsupportedEnvCall
 from ._utils import has_render_interface
 from .driver import (
     ContextNegotiationVideoDriver,
+    DisplayMetadataVideoDriver,
     FrameBufferSpecial,
     HardwareRenderVideoDriver,
     OpenGlVideoDriver,
@@ -112,6 +115,7 @@ class MultiVideoDriver(
     OpenGlVideoDriver,
     ContextNegotiationVideoDriver[retro_hw_render_context_negotiation_interface],
     VideoViewsDriver,
+    DisplayMetadataVideoDriver,
 ):
     """
     A video driver that delegates to one of several possible :class:`.VideoDriver` s,
@@ -722,6 +726,32 @@ class MultiVideoDriver(
         if isinstance(self.__outgoing, VideoViewsDriver):
             with suppress(UnsupportedEnvCall):
                 self.__outgoing.views = views
+
+    @property
+    @override
+    def hdr_metadata(self) -> retro_hdr_metadata | None:
+        """
+        The requested driver's :attr:`~.DisplayMetadataVideoDriver.hdr_metadata`,
+        or :obj:`None` if it isn't a :class:`.DisplayMetadataVideoDriver`.
+        """
+        if isinstance(self._requested, DisplayMetadataVideoDriver):
+            return self._requested.hdr_metadata
+
+        return None
+
+    @property
+    @override
+    def display_metadata(self) -> retro_display_metadata | None:
+        """
+        The requested driver's :attr:`~.DisplayMetadataVideoDriver.display_metadata`,
+        or :obj:`None` if it isn't a :class:`.DisplayMetadataVideoDriver`.
+
+        To describe a display, pass it to the drivers in the driver map.
+        """
+        if isinstance(self._requested, DisplayMetadataVideoDriver):
+            return self._requested.display_metadata
+
+        return None
 
 
 __all__ = [

@@ -206,9 +206,9 @@ and the driver interfaces that handle them.
     * - :attr:`~.EnvironmentCall.GET_VR_CONTROLLER_POSES`
       - Not supported
     * - :attr:`~.EnvironmentCall.GET_HDR_METADATA`
-      - Not supported
+      - :attr:`.DisplayMetadataVideoDriver.hdr_metadata`
     * - :attr:`~.EnvironmentCall.GET_DISPLAY_METADATA`
-      - Not supported
+      - :attr:`.DisplayMetadataVideoDriver.display_metadata`
     * - :attr:`~.EnvironmentCall.GET_HW_RENDER_UPSCALER_INTERFACE`
       - Not supported
     * - :attr:`~.EnvironmentCall.GET_HW_SHARED_CONTEXT_INTERFACE`

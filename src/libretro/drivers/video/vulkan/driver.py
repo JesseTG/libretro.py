@@ -44,6 +44,7 @@ from libretro.api.video import (
     VkApplicationInfo,
     VkCommandBuffer,
     VkPhysicalDeviceFeatures,
+    retro_display_metadata,
     retro_framebuffer,
     retro_hw_render_callback,
     retro_hw_render_context_negotiation_interface_vulkan,
@@ -64,7 +65,8 @@ from libretro.api.video import (
 from libretro.ctypes import CStringArg, TypedFunctionPointer, TypedPointer, c_void_ptr
 from libretro.error import UnsupportedEnvCall
 
-from .._utils import check_pixel_formats
+from .._utils import check_pixel_formats, resolve_display_metadata
+from ..display import DisplayMetadataMixin, default_display_metadata
 from ..driver import (
     FrameBufferSpecial,
     RenderInterfaceVideoDriver,
@@ -349,6 +351,7 @@ def _rotate_rgba32(
 class VulkanVideoDriver(
     HardwareRenderMixin,
     ContextNegotiationMixin[retro_hw_render_context_negotiation_interface_vulkan],
+    DisplayMetadataMixin,
     SoftwareMappedVideoDriver,
     RenderInterfaceVideoDriver[retro_hw_render_interface_vulkan],
 ):
@@ -377,6 +380,9 @@ class VulkanVideoDriver(
         gpu_index: int = 0,
         negotiation_version: int = RETRO_HW_RENDER_CONTEXT_NEGOTIATION_INTERFACE_VULKAN_VERSION,
         pixel_formats: Iterable[PixelFormat] | None = None,
+        display_metadata: retro_display_metadata
+        | Callable[[], retro_display_metadata]
+        | None = default_display_metadata,
     ):
         """
         Initialize the driver without creating any Vulkan objects;
@@ -393,8 +399,14 @@ class VulkanVideoDriver(
             or :obj:`None` for all of the standard-dynamic-range ones.
             Leave some out to test how a core copes without them.
             Only affects software-rendered frames.
+        :param display_metadata: What to report about the display,
+            or a function that returns it,
+            or :obj:`None` to refuse :attr:`.EnvironmentCall.GET_DISPLAY_METADATA`
+            and :attr:`.EnvironmentCall.GET_HDR_METADATA`.
+            See :class:`.DisplayMetadataMixin` for the fields that the driver fills in.
 
-        :raises TypeError: If ``pixel_formats`` has anything but :class:`.PixelFormat` s.
+        :raises TypeError: If ``pixel_formats`` has anything but :class:`.PixelFormat` s,
+            or if ``display_metadata`` isn't one of the above.
         :raises ValueError: If ``sync_indices`` is not between 1 and 32,
             if ``gpu_index`` is negative,
             if ``negotiation_version`` is not a supported version,
@@ -424,6 +436,7 @@ class VulkanVideoDriver(
 
         self._pixel_format = PixelFormat.RGB1555
         self._supported_pixel_formats = check_pixel_formats(pixel_formats)
+        self.display_metadata = resolve_display_metadata(display_metadata)
         self._rotation = Rotation.NONE
         self._system_av_info: retro_system_av_info | None = None
         self._needs_reinit = True

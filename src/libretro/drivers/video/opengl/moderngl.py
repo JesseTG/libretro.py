@@ -52,12 +52,14 @@ from libretro.api.video import (
     HardwareContext,
     PixelFormat,
     Rotation,
+    retro_display_metadata,
     retro_hw_render_callback,
     retro_hw_shared_context,
 )
 from libretro.error import UnsupportedEnvCall
 
-from .._utils import check_pixel_formats, to_xrgb8888
+from .._utils import check_pixel_formats, resolve_display_metadata, to_xrgb8888
+from ..display import DisplayMetadataMixin, default_display_metadata
 from ..driver import (
     FrameBufferSpecial,
     OpenGlVideoDriver,
@@ -230,7 +232,9 @@ def _warn_unhandled_gl_errors():
         warnings.warn(f"Core did not handle the following OpenGL errors: {error_string}")
 
 
-class ModernGlVideoDriver(HardwareRenderMixin, VideoViewsMixin, OpenGlVideoDriver):
+class ModernGlVideoDriver(
+    HardwareRenderMixin, VideoViewsMixin, DisplayMetadataMixin, OpenGlVideoDriver
+):
     """
     A video driver that exposes an OpenGL context to the :term:`core`
     via :mod:`moderngl` and PyOpenGL.
@@ -250,6 +254,9 @@ class ModernGlVideoDriver(HardwareRenderMixin, VideoViewsMixin, OpenGlVideoDrive
         max_gl_version: tuple[int, int] | None = None,
         gl_version: tuple[int, int] | None = None,
         pixel_formats: Iterable[PixelFormat] | None = None,
+        display_metadata: retro_display_metadata
+        | Callable[[], retro_display_metadata]
+        | None = default_display_metadata,
         # TODO: Add ability to configure the OpenGL message callback
         # TODO: Add ability to configure the OpenGL debug group
     ):
@@ -299,13 +306,20 @@ class ModernGlVideoDriver(HardwareRenderMixin, VideoViewsMixin, OpenGlVideoDrive
             or :obj:`None` for all of the standard-dynamic-range ones.
             Leave some out to test how a core copes without them.
             Only affects software-rendered frames.
+        :param display_metadata: What to report about the display,
+            or a function that returns it,
+            or :obj:`None` to refuse :attr:`.EnvironmentCall.GET_DISPLAY_METADATA`
+            and :attr:`.EnvironmentCall.GET_HDR_METADATA`.
+            See :class:`.DisplayMetadataMixin` for the fields that the driver fills in.
         :raises TypeError: If ``max_gl_version`` or ``gl_version``
             is neither :obj:`None` nor a pair of :class:`int`,
-            or if ``pixel_formats`` has anything but :class:`.PixelFormat` s.
+            if ``pixel_formats`` has anything but :class:`.PixelFormat` s,
+            or if ``display_metadata`` isn't one of the above.
         :raises ValueError: If either component of ``max_gl_version`` or ``gl_version`` is negative,
             or if this driver can't draw one of the ``pixel_formats``.
         """
         super().__init__()
+        self.display_metadata = resolve_display_metadata(display_metadata)
         package_files = resources.files(modules[__name__].__package__)
         # TODO: Support passing SPIR-V shaders as bytes
         match vertex_shader:

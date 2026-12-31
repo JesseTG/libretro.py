@@ -731,6 +731,24 @@ def test_every_driver_takes_the_default_pixel_format() -> None:
     assert env_call(env, EnvironmentCall.SET_HW_RENDER, _request(OPENGL_CORE))
 
 
+def test_display_metadata_is_the_requested_drivers() -> None:
+    array = ArrayVideoDriver()
+    multi = MultiVideoDriver({NONE: lambda: array, OPENGL_CORE: GlVideoDriver})
+    multi.system_av_info = _av_info()
+    display = multi.display_metadata
+    assert display is not None and multi.hdr_metadata is not None
+    assert display.hdr.max_nits == 1000
+
+    # GlVideoDriver doesn't describe a display
+    multi.set_context(_request(OPENGL_CORE))
+    assert multi.display_metadata is None
+    assert multi.hdr_metadata is None
+
+    multi.set_context(_request(NONE))
+    array.display_metadata = None
+    assert multi.display_metadata is None
+
+
 def test_unsupported_context_error_is_what_direct_callers_get() -> None:
     with pytest.raises(UnsupportedContextError):
         MultiVideoDriver({NONE: ArrayVideoDriver}).set_context(_request(OPENGL_CORE))

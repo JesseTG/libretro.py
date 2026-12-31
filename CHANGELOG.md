@@ -10,6 +10,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > breaking changes may be introduced
 > at any time without warning.
 
+## [Unreleased]
+
+### Added
+
+- Added support for `RETRO_ENVIRONMENT_GET_HDR_METADATA`
+  and `RETRO_ENVIRONMENT_GET_DISPLAY_METADATA`,
+  through `DisplayMetadataVideoDriver`.
+- Added `DisplayMetadataMixin` and `default_display_metadata`.
+- Added a `display_metadata` argument to `ArrayVideoDriver`,
+  `ModernGlVideoDriver`, and `VulkanVideoDriver`,
+  to describe the display to the core or refuse both calls.
+- Added the `display_metadata_test` sample core.
+
+### Changed
+
+- The built-in video drivers now answer both display metadata calls,
+  which libretro.py used to refuse.
+  They report SDR output, an unknown display,
+  and RetroArch's default paper white and peak brightness.
+
 ## [0.17.0] - 2026-12-30
 
 ### Added

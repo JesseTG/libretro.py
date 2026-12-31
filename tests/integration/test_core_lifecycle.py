@@ -34,6 +34,7 @@ ALL_SAMPLE_CORES = [
     ("custom", "power_test"),
     ("custom", "perf_test"),
     ("custom", "calendar_test"),
+    ("custom", "display_metadata_test"),
     ("custom", "vfs_test"),
     ("custom", "memory_map_test"),
     ("custom", "savestate_test"),

@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from ctypes import c_int
 from sys import byteorder
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 import pytest
 
@@ -20,11 +19,7 @@ from libretro.api import (
 from libretro.drivers import ArrayVideoDriver, MultiVideoDriver, VideoDriver
 from libretro.error import UnsupportedEnvCall
 
-from .video_stand_ins import composite, env_call
-
-if TYPE_CHECKING:
-    from libretro.drivers.video.opengl.moderngl import ModernGlVideoDriver
-    from libretro.drivers.video.vulkan import VulkanVideoDriver
+from .video_stand_ins import Make, composite, each_driver, env_call
 
 WIDTH, HEIGHT = 4, 2
 AV_INFO = retro_system_av_info(
@@ -102,39 +97,6 @@ def _draw(driver: VideoDriver, frame: memoryview[int], pitch: int) -> str:
     shot = driver.screenshot()
     assert shot is not None
     return bytes(shot.data).hex(" ", -4)
-
-
-def _moderngl(**kwargs: Any) -> ModernGlVideoDriver:
-    pytest.importorskip("moderngl")
-    from libretro.drivers.video.opengl.moderngl import ModernGlVideoDriver
-
-    return ModernGlVideoDriver(**kwargs)
-
-
-def _vulkan(**kwargs: Any) -> VulkanVideoDriver:
-    from libretro.drivers.video.vulkan import VulkanVideoDriver
-
-    return VulkanVideoDriver(**kwargs)
-
-
-type Make = Callable[..., VideoDriver]
-
-each_driver = pytest.mark.parametrize(
-    "make",
-    [
-        pytest.param(ArrayVideoDriver, id="array"),
-        pytest.param(
-            _moderngl,
-            id="moderngl",
-            marks=[pytest.mark.opengl, pytest.mark.isolated(group="formats-moderngl")],
-        ),
-        pytest.param(
-            _vulkan,
-            id="vulkan",
-            marks=[pytest.mark.vulkan, pytest.mark.isolated(group="formats-vulkan")],
-        ),
-    ],
-)
 
 
 @each_driver

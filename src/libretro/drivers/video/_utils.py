@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Buffer, Iterable
+from collections.abc import Buffer, Callable, Iterable
 from functools import cache
 from typing import TYPE_CHECKING
 
-from libretro.api.video import PixelFormat, retro_hw_render_interface
+from libretro.api.video import PixelFormat, retro_display_metadata, retro_hw_render_interface
 
 from .driver import RenderInterfaceVideoDriver
 
@@ -57,6 +57,22 @@ def check_pixel_formats(formats: Iterable[PixelFormat] | None) -> frozenset[Pixe
             raise ValueError(f"Can't draw frames in {format!r}")
 
     return formats
+
+
+def resolve_display_metadata(
+    metadata: retro_display_metadata | Callable[[], retro_display_metadata] | None,
+) -> retro_display_metadata | None:
+    """
+    Turn a driver's ``display_metadata`` argument into what it describes.
+
+    :param metadata: The struct, a function that returns it, or :obj:`None`.
+    :return: The struct, or :obj:`None`.
+    :raises TypeError: If ``metadata`` is none of these.
+    """
+    if metadata is None or isinstance(metadata, retro_display_metadata):
+        return metadata
+
+    return metadata()
 
 
 def to_xrgb8888(

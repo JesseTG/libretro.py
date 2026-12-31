@@ -25,6 +25,7 @@ from libretro.ctypes import c_void_ptr
 from libretro.drivers import (
     ArrayVideoDriver,
     ContextNegotiationVideoDriver,
+    DisplayMetadataVideoDriver,
     HardwareRenderVideoDriver,
     MultiVideoDriver,
     OpenGlVideoDriver,
@@ -54,6 +55,7 @@ PROTOCOLS = (
     HardwareRenderVideoDriver,
     OpenGlVideoDriver,
     ContextNegotiationVideoDriver,
+    DisplayMetadataVideoDriver,
 )
 
 UNTOUCHED = 0xA5A5
@@ -78,15 +80,21 @@ def _vulkan() -> VulkanVideoDriver:
     [
         pytest.param(PlainVideoDriver, set[type](), id="plain"),
         pytest.param(PlainHardwareVideoDriver, {HardwareRenderVideoDriver}, id="plain-hardware"),
-        pytest.param(ArrayVideoDriver, {VideoViewsDriver}, id="array"),
+        pytest.param(ArrayVideoDriver, {VideoViewsDriver, DisplayMetadataVideoDriver}, id="array"),
         pytest.param(
             _moderngl,
-            {VideoViewsDriver, HardwareRenderVideoDriver, OpenGlVideoDriver},
+            {
+                VideoViewsDriver,
+                HardwareRenderVideoDriver,
+                OpenGlVideoDriver,
+                DisplayMetadataVideoDriver,
+            },
             id="moderngl",
         ),
         pytest.param(
             _vulkan,
             {
+                DisplayMetadataVideoDriver,
                 SoftwareMappedVideoDriver,
                 RenderInterfaceVideoDriver,
                 HardwareRenderVideoDriver,

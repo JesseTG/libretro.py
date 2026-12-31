@@ -70,6 +70,7 @@ from libretro.drivers.user import UserDriver
 from libretro.drivers.vfs import FileSystemDriver
 from libretro.drivers.video import (
     ContextNegotiationVideoDriver,
+    DisplayMetadataVideoDriver,
     FrameBufferSpecial,
     HardwareRenderVideoDriver,
     OpenGlVideoDriver,
@@ -2447,6 +2448,30 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
         return True
 
     @override
+    def _get_hdr_metadata(self, metadata: TypedPointer[retro_hdr_metadata]) -> bool:
+        video = self._video
+        if not isinstance(video, DisplayMetadataVideoDriver):
+            return False
+
+        return _fill_metadata("RETRO_ENVIRONMENT_GET_HDR_METADATA", metadata, video.hdr_metadata)
+
+    @override
+    def _get_display_metadata(self, metadata: TypedPointer[retro_display_metadata]) -> bool:
+        video = self._video
+        if not isinstance(video, DisplayMetadataVideoDriver):
+            return False
+
+        if not _fill_metadata(
+            "RETRO_ENVIRONMENT_GET_DISPLAY_METADATA", metadata, video.display_metadata
+        ):
+            return False
+
+        hdr = metadata[0].hdr  # A view into the core's struct
+        hdr.version = 1
+        hdr.size = sizeof(retro_hdr_metadata)
+        return True
+
+    @override
     def _set_video_views(self, views: TypedPointer[retro_video_views]) -> bool:
         video = self._video
         if not isinstance(video, VideoViewsDriver) or video.view_status is None:
@@ -2477,6 +2502,35 @@ class CompositeEnvironmentDriver(DefaultEnvironmentDriver):
 
         status[0] = video.view_status
         return True
+
+
+def _fill_metadata[T: (retro_hdr_metadata, retro_display_metadata)](
+    call: str, out: TypedPointer[T], metadata: T | None
+) -> bool:
+    """
+    Fill the struct of a query for HDR or display metadata, as far as its header allows.
+
+    :param call: The environment call's name, for the error message.
+    :param out: The core's struct, with its ``version`` and ``size`` set.
+    :param metadata: What the video driver reports, or :obj:`None` if it can't tell.
+    :return: Whether the struct was filled.
+    :raises ValueError: If ``out`` is NULL.
+    """
+    if metadata is None:
+        return False
+
+    if not out:
+        raise ValueError(f"{call} doesn't accept NULL")
+
+    header = out[0]  # Read nothing else yet, as the core's buffer may be shorter
+    if header.version != 1 or header.size < sizeof(metadata):
+        return False
+
+    out[0] = metadata
+    filled = out[0]
+    filled.version = 1
+    filled.size = sizeof(metadata)
+    return True
 
 
 __all__ = ["CompositeEnvironmentDriver"]

@@ -26,6 +26,7 @@ _NAMES = (
     "power_test",
     "perf_test",
     "calendar_test",
+    "display_metadata_test",
     "vfs_test",
     "memory_map_test",
     "savestate_test",

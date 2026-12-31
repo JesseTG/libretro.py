@@ -38,7 +38,7 @@ function(add_custom_core)
     )
 endfunction()
 
-# --- Driver-specific cores (18) -----------------------------------------
+# --- Driver-specific cores ----------------------------------------------
 
 add_custom_core(NAME led_test)
 add_custom_core(NAME log_test)
@@ -50,6 +50,7 @@ add_custom_core(NAME microphone_test)
 add_custom_core(NAME power_test)
 add_custom_core(NAME perf_test)
 add_custom_core(NAME calendar_test)
+add_custom_core(NAME display_metadata_test)
 add_custom_core(NAME vfs_test)
 add_custom_core(NAME memory_map_test)
 add_custom_core(NAME savestate_test)
@@ -59,7 +60,7 @@ add_custom_core(NAME shutdown_test)
 add_custom_core(NAME options_v2_test)
 add_custom_core(NAME options_v1_intl_test)
 
-# --- Env-query cores (10) -----------------------------------------------
+# --- Env-query cores ----------------------------------------------------
 
 add_custom_core(NAME path_query_test)
 add_custom_core(NAME video_query_test)
@@ -72,7 +73,7 @@ add_custom_core(NAME game_info_ext_test)
 add_custom_core(NAME jit_capable_test)
 add_custom_core(NAME hw_shared_context_test)
 
-# --- Hardware-rendering cores (1) ---------------------------------------
+# --- Hardware-rendering cores -------------------------------------------
 #
 # Declares a maximum geometry 8x its base on both axes and resizes its
 # output as it runs, so a frontend's OpenGL driver has to sample only the

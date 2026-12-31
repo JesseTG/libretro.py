@@ -352,7 +352,11 @@ class DisplayMetadataVideoDriver(VideoDriver, Protocol):
     """
     Protocol for video drivers that describe the display and how they present HDR.
 
-    :class:`.CompositeEnvironmentDriver` doesn't use this protocol yet.
+    :class:`.CompositeEnvironmentDriver` answers
+    :attr:`.EnvironmentCall.GET_HDR_METADATA`
+    and :attr:`.EnvironmentCall.GET_DISPLAY_METADATA` with these properties,
+    and sets the ``version`` and ``size`` fields itself.
+    :class:`.DisplayMetadataMixin` implements this protocol.
 
     .. seealso::
 

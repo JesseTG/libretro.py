@@ -1,10 +1,15 @@
-"""Video drivers that draw nothing, for tests that need one without certain protocols."""
+"""
+Video drivers that draw nothing, for tests that need one without certain protocols,
+and the built-in ones, for tests that check them all.
+"""
 
 from __future__ import annotations
 
-from collections.abc import Set
+from collections.abc import Callable, Set
 from ctypes import Structure, c_bool, c_int, c_void_p, cast, pointer
-from typing import ClassVar, override
+from typing import TYPE_CHECKING, Any, ClassVar, override
+
+import pytest
 
 from libretro.api import (
     EnvironmentCall,
@@ -18,6 +23,7 @@ from libretro.api import (
 from libretro.ctypes import c_void_ptr
 from libretro.drivers import (
     ArrayAudioDriver,
+    ArrayVideoDriver,
     CompositeEnvironmentDriver,
     FrameBufferSpecial,
     HardwareRenderVideoDriver,
@@ -27,6 +33,45 @@ from libretro.drivers import (
     VideoDriver,
 )
 from libretro.error import UnsupportedEnvCall
+
+if TYPE_CHECKING:
+    from libretro.drivers.video.opengl.moderngl import ModernGlVideoDriver
+    from libretro.drivers.video.vulkan import VulkanVideoDriver
+
+
+def _moderngl(**kwargs: Any) -> ModernGlVideoDriver:
+    pytest.importorskip("moderngl")
+    from libretro.drivers.video.opengl.moderngl import ModernGlVideoDriver
+
+    return ModernGlVideoDriver(**kwargs)
+
+
+def _vulkan(**kwargs: Any) -> VulkanVideoDriver:
+    from libretro.drivers.video.vulkan import VulkanVideoDriver
+
+    return VulkanVideoDriver(**kwargs)
+
+
+type Make = Callable[..., VideoDriver]
+"""Makes a video driver, with any of its constructor's arguments."""
+
+each_driver = pytest.mark.parametrize(
+    "make",
+    [
+        pytest.param(ArrayVideoDriver, id="array"),
+        pytest.param(
+            _moderngl,
+            id="moderngl",
+            marks=[pytest.mark.opengl, pytest.mark.isolated(group="each-driver-moderngl")],
+        ),
+        pytest.param(
+            _vulkan,
+            id="vulkan",
+            marks=[pytest.mark.vulkan, pytest.mark.isolated(group="each-driver-vulkan")],
+        ),
+    ],
+)
+"""Run a test with each built-in video driver, passing its ``make`` argument a :data:`Make`."""
 
 
 def composite(video: VideoDriver) -> CompositeEnvironmentDriver:
