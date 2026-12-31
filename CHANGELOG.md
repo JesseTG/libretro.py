@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   A second one used to hang on Windows,
   and could fail to tear down after another driver had run.
 - `ModernGlVideoDriver.screenshot` no longer returns black or garbage with a window.
+- A `ModernGlVideoDriver` with a window now works on macOS.
+  Each frame has raised `GL_INVALID_ENUM` since 0.9.1,
+  and Python 3.14 or later printed an exception at exit.
 
 ## [0.18.0] - 2026-12-31
 

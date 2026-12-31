@@ -637,6 +637,8 @@ def test_sessions_in_windows(load_core: SampleCoreLoader) -> None:
     Regression test: windows were never closed, which hung the next one on Windows;
     screenshots read the back buffer after the swap;
     and tearing down a window after any other driver had run failed.
+    On macOS, each frame raised ``GL_INVALID_ENUM``,
+    and Python 3.14 printed an exception if a window was still open at exit.
     """
     pytest.importorskip("moderngl_window")
     load_core("custom", "hw_geometry_test")  # Skips if the script couldn't load it either

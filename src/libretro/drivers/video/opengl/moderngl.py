@@ -152,6 +152,10 @@ A window collected along with its driver can't be closed,
 as Python clears pyglet's weak reference to it first.
 """
 
+# Never freed, because pyglet closes a window that's collected as Python shuts down,
+# which prints an exception on macOS
+ctypes.pythonapi.Py_IncRef(ctypes.py_object(_open_windows))
+
 _MVP_UPRIGHT = array("f", [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1])
 """Draws the bound texture as it stands, for one whose first row is its bottom row."""
 
@@ -958,12 +962,21 @@ class ModernGlVideoDriver(
 
             self._vao.render(moderngl.TRIANGLE_STRIP)
 
+            # Scissoring is context-wide state that outlives this call, and the next
+            # thing to draw through this context is usually the core.
+            # Left enabled, it clips the copy below and the core's own rendering
+            # to the corner that the frame just presented happened to occupy.
+            self._context.scissor = None
+
             if self._window:
                 with self._context.debug_scope(
                     "libretro.ModernGlVideoDriver.refresh.swap_buffers"
                 ):
-                    self._window.fbo.use()
+                    # Copy before binding the window's framebuffer:
+                    # moderngl passes the bound one's buffers to glDrawBuffers afterward,
+                    # and macOS rejects the window's (GL_BACK)
                     self._context.copy_framebuffer(self._window.fbo, self._fbo)
+                    self._window.fbo.use()  # Or macOS won't swap the window's buffers
 
                     # swap_buffers() also pumps window events, and pyglet's
                     # resize/scale handlers update their "WindowBlock" UBO and
@@ -976,12 +989,6 @@ class ModernGlVideoDriver(
                     bound_ubo = int(GL.glGetIntegeri_v(GL.GL_UNIFORM_BUFFER_BINDING, 0))  # type: ignore
                     self._window.swap_buffers()
                     GL.glBindBufferBase(GL.GL_UNIFORM_BUFFER, 0, bound_ubo)
-
-            # Scissoring is context-wide state that outlives this call, and the next
-            # thing to draw through this context is usually the core.
-            # Left enabled, it clips the core's own rendering to the corner
-            # that the frame just presented happened to occupy.
-            self._context.scissor = None
 
             self._context.finish()
             self._last_size = (width, height)
